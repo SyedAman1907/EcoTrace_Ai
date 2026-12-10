@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 420" fill="none">
+  <rect width="640" height="420" rx="24" fill="#142D23"/>
+  <circle cx="320" cy="210" r="145" fill="#1D3F31" stroke="#22C55E" stroke-width="3" stroke-dasharray="10 8"/>
+  <circle cx="320" cy="210" r="92" fill="#22C55E" fill-opacity="0.16"/>
+  <path d="M295 155h50l14 26-25 14-14-24-14 24-25-14 14-26z" fill="#22C55E"/>
+  <path d="M248 232l24-42 25 14-14 24h28v28h-50l-13-24z" fill="#A3E635"/>
+  <path d="M392 232l-13 24h-50v-28h28l-14-24 25-14 24 42z" fill="#4ADE80"/>
+  <rect x="64" y="64" width="144" height="58" rx="14" fill="#F6F8F4"/>
+  <text x="84" y="90" font-family="Inter,Arial" font-size="13" font-weight="700" fill="#142D23">AI Resin Triage</text>
+  <text x="84" y="108" font-family="Inter,Arial" font-size="11" fill="#64748B">PET • HDPE • PP</text>
+  <rect x="432" y="296" width="152" height="58" rx="14" fill="#F6F8F4"/>
+  <text x="450" y="322" font-family="Inter,Arial" font-size="13" font-weight="700" fill="#142D23">QR Mass Balance</text>
+  <text x="450" y="340" font-family="Inter,Arial" font-size="11" fill="#22C55E">100% Traceable</text>
+</svg>

@@ -10,6 +10,7 @@ import { generateReceiptNumber } from '../../utils/crypto';
 import { validateStateTransition } from '../waste/stateMachine';
 import { emitBatchUpdate, emitUserNotification } from '../../sockets/socket';
 import { emailService } from '../../services/email.service';
+import { rewardsService } from '../rewards/rewards.service';
 
 export function haversineDistanceKm(
   lat1: number,
@@ -292,6 +293,10 @@ export const collectorsService = {
 
     validateStateTransition(batch.status, 'COLLECTED', 'COLLECTOR', batch.deliveryMode);
 
+    const plasticType = await prisma.plasticType.findFirst({
+      where: { code: params.verifiedCategory.toUpperCase() },
+    });
+
     return prisma.$transaction(async (tx) => {
       const record = await tx.collectionRecord.create({
         data: {
@@ -313,6 +318,7 @@ export const collectorsService = {
         data: {
           status: 'COLLECTED',
           collectedWeightKg: new Prisma.Decimal(params.measuredWeightKg),
+          ...(plasticType ? { plasticTypeId: plasticType.id } : {}),
         },
       });
 
@@ -334,14 +340,31 @@ export const collectorsService = {
         });
       }
 
+      // Credit collection reward points immediately inside the same PostgreSQL transaction
+      let rewardResult = null;
+      const targetPlasticId = plasticType?.id || batch.plasticTypeId;
+      if (targetPlasticId && !batch.rewardCredited) {
+        rewardResult = await rewardsService.creditCollectionReward(tx, {
+          contributorId: batch.contributorId,
+          wasteBatchId: batch.id,
+          batchNumber: batch.batchNumber,
+          plasticTypeId: targetPlasticId,
+          verifiedWeightKg: params.measuredWeightKg,
+          isCleanSegregated: batch.isCleanSegregated,
+          idempotencyKey: `COLLECTION_REWARD:${batch.id}`,
+        });
+      }
+
       await tx.trackingHistory.create({
         data: {
           wasteBatchId: batch.id,
           previousStatus: batch.status,
           newStatus: 'COLLECTED',
           actorId: params.collectorUserId,
-          location: batch.pickupCity || 'Pickup Location',
-          remarks: `Collected ${params.measuredWeightKg} kg (${params.verifiedCategory}). Receipt: ${record.receiptNumber}`,
+          location: [batch.pickupCity, batch.pickupDistrict].filter(Boolean).join(', ') || 'Pickup Location',
+          remarks: `Collected ${params.measuredWeightKg} kg (${params.verifiedCategory}). Receipt: ${record.receiptNumber}${
+            rewardResult?.pointsCredited ? ` • Credited ${rewardResult.pointsCredited} reward points` : ''
+          }`,
           evidenceUrls: params.evidenceUrls || [],
         },
       });
@@ -351,6 +374,7 @@ export const collectorsService = {
         batchNumber: batch.batchNumber,
         status: 'COLLECTED',
         collectedWeightKg: params.measuredWeightKg,
+        pointsCredited: rewardResult?.pointsCredited || 0,
       });
 
       const contributor = await tx.user.findUnique({
@@ -367,7 +391,7 @@ export const collectorsService = {
         );
       }
 
-      return record;
+      return { record, rewardResult };
     }, { maxWait: 10000, timeout: 20000 });
   },
 

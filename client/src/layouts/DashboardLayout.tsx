@@ -243,7 +243,29 @@ export function DashboardLayout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 pb-20 md:pb-6 max-w-7xl w-full mx-auto">{children}</main>
+
+        {/* Mobile Bottom Navigation */}
+        {navItems.length > 2 && (
+          <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border bg-card/95 backdrop-blur flex items-center justify-around h-16 px-2">
+            {navItems.slice(0, 5).map((item) => {
+              const Icon = item.icon;
+              const active = location.pathname === item.to;
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium px-2 py-1 rounded-lg ${
+                    active ? 'text-[#22C55E] font-bold' : 'text-muted-foreground'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span className="truncate max-w-[60px]">{item.label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+        )}
       </div>
     </div>
   );

@@ -177,6 +177,7 @@ model UserProfile {
   avatarUrl      String?
   address        String?
   city           String?
+  district       String?
   state          String?
   postalCode     String?
   latitude       Decimal? @db.Decimal(10, 7)
@@ -249,8 +250,8 @@ model RecyclingCenter {
   city               String
   state              String
   postalCode         String?
-  latitude           Decimal  @db.Decimal(10, 7)
-  longitude          Decimal  @db.Decimal(10, 7)
+  latitude           Decimal? @db.Decimal(10, 7)
+  longitude          Decimal? @db.Decimal(10, 7)
   supportedPlastics  String[] // Array of PlasticType codes e.g. ["PET", "HDPE"]
   storageCapacityKg  Decimal  @db.Decimal(12, 2)
   currentStorageKg   Decimal  @default(0) @db.Decimal(12, 2)
@@ -321,6 +322,9 @@ model WasteBatch {
   isCleanSegregated      Boolean          @default(false)
   pickupAddress          String?
   pickupCity             String?
+  pickupDistrict         String?
+  pickupState            String?
+  pickupPostalCode       String?
   pickupLat              Decimal?         @db.Decimal(10, 7)
   pickupLng              Decimal?         @db.Decimal(10, 7)
   preferredPickupAt      DateTime?
@@ -438,6 +442,9 @@ model PickupRequest {
   status            PickupStatus @default(REQUESTED)
   address           String
   city              String?
+  district          String?
+  state             String?
+  postalCode        String?
   latitude          Decimal?     @db.Decimal(10, 7)
   longitude         Decimal?     @db.Decimal(10, 7)
   preferredDate     DateTime
@@ -843,4 +850,385 @@ model SystemSetting {
   description String?
   updatedById String?
   updatedAt   DateTime @updatedAt
+}
+
+// ==========================================
+// REAL-WORLD FACILITIES, FLEET & REGENERATION
+// ==========================================
+
+enum FacilityCategory {
+  PLASTIC_COLLECTION_CENTER
+  PLASTIC_RECYCLING_FACTORY
+  PLASTIC_REGENERATION_PLANT
+  GRANULE_MANUFACTURER
+  PET_FLAKES_PRODUCER
+  MATERIAL_RECOVERY_FACILITY
+  SOLID_WASTE_PROCESSING_CENTER
+  SCRAP_DEALER
+  MUNICIPAL_COLLECTION_CENTER
+  AUTHORIZED_DROPOFF_STATION
+  WASTE_COPROCESSING_FACILITY
+}
+
+enum RecoveryClassification {
+  MATERIAL_RECYCLING
+  CEMENT_COPROCESSING
+  MUNICIPAL_COORDINATION
+  ENERGY_RECOVERY
+  DISPOSAL
+}
+
+enum FacilityVerificationStatus {
+  PENDING_VERIFICATION
+  VERIFIED_EXTERNAL
+  VERIFIED_PARTNER
+  REJECTED
+  CLOSED
+}
+
+enum VehicleCategory {
+  MUNICIPAL_VAN
+  PRIVATE_VAN
+  MINI_TRUCK
+  ELECTRIC_VEHICLE
+  COLLECTION_AUTO
+  COMMERCIAL_TRUCK
+}
+
+enum RegenerationStage {
+  WASTE_RECEIVED
+  PLASTIC_SEGREGATION
+  CLEANING_WASHING
+  SHREDDING
+  FLAKE_PRODUCTION
+  MELTING_EXTRUSION
+  PELLET_GRANULE_PRODUCTION
+  QUALITY_VERIFICATION
+  DISPATCHED
+}
+
+enum PartnerCategory {
+  MUNICIPAL_AUTHORITY
+  GRAM_PANCHAYAT
+  SCRAP_DEALER
+  PRIVATE_COLLECTOR_BUSINESS
+  RECYCLING_FACTORY
+  REGENERATION_MANUFACTURER
+}
+
+model Facility {
+  id                     String                     @id @default(uuid())
+  name                   String
+  category               FacilityCategory
+  recoveryClassification RecoveryClassification     @default(MATERIAL_RECYCLING)
+  address                String
+  city                   String
+  district               String?
+  state                  String
+  postalCode             String?
+  latitude               Decimal?                   @db.Decimal(10, 7)
+  longitude              Decimal?                   @db.Decimal(10, 7)
+  publicPhone            String?
+  publicEmail            String?
+  website                String?
+  publicDropoffAvailable Boolean?
+  regulatoryRegNumber    String?
+  permitValidUntil       DateTime?
+  verificationStatus     FacilityVerificationStatus @default(PENDING_VERIFICATION)
+  isActivePartner        Boolean                    @default(false)
+  lastVerifiedAt         DateTime?
+  verifiedById           String?
+  discoveredAt           DateTime                   @default(now())
+  deletedAt              DateTime?
+  createdAt              DateTime                   @default(now())
+  updatedAt              DateTime                   @updatedAt
+
+  sources                FacilitySource[]
+  verifications          FacilityVerification[]
+  materials              FacilityMaterial[]
+  capacity               FacilityCapacity?
+  operatingHours         FacilityOperatingHours[]
+  routeStops             RouteStop[]
+
+  @@index([city, district, state])
+  @@index([latitude, longitude])
+  @@index([verificationStatus, isActivePartner])
+}
+
+model FacilitySource {
+  id             String   @id @default(uuid())
+  facilityId     String
+  facility       Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  sourceName     String   // OSM_OVERPASS, NOMINATIM, CPCB, APPCB, MUNICIPAL_DIR, GOOGLE_PLACES, MANUAL_IMPORT
+  externalId     String?
+  sourceUrl      String?
+  rawPayload     Json?
+  discoveredAt   DateTime @default(now())
+  lastSyncedAt   DateTime @default(now())
+
+  @@unique([sourceName, externalId])
+  @@index([facilityId])
+}
+
+model FacilityVerification {
+  id           String                     @id @default(uuid())
+  facilityId   String
+  facility     Facility                   @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  status       FacilityVerificationStatus
+  verifiedById String
+  notes        String?
+  createdAt    DateTime                   @default(now())
+}
+
+model FacilityMaterial {
+  id              String   @id @default(uuid())
+  facilityId      String
+  facility        Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  plasticCode     String   // PET, HDPE, PVC, LDPE, PP, PS, OTHER
+  capabilityNotes String?
+
+  @@unique([facilityId, plasticCode])
+}
+
+model FacilityCapacity {
+  id                 String   @id @default(uuid())
+  facilityId         String   @unique
+  facility           Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  dailyCapacityKg    Decimal? @db.Decimal(12, 2)
+  availableCapacityKg Decimal? @db.Decimal(12, 2)
+  storageCapacityKg  Decimal? @db.Decimal(12, 2)
+  updatedAt          DateTime @updatedAt
+}
+
+model FacilityOperatingHours {
+  id         String   @id @default(uuid())
+  facilityId String
+  facility   Facility @relation(fields: [facilityId], references: [id], onDelete: Cascade)
+  dayOfWeek  Int      // 0 = Sunday .. 6 = Saturday
+  openTime   String?
+  closeTime  String?
+  isClosed   Boolean  @default(false)
+
+  @@unique([facilityId, dayOfWeek])
+}
+
+model ServiceArea {
+  id          String   @id @default(uuid())
+  name        String
+  city        String
+  district    String?
+  state       String
+  postalCodes String[]
+  centerLat   Decimal? @db.Decimal(10, 7)
+  centerLng   Decimal? @db.Decimal(10, 7)
+  radiusKm    Decimal  @default(25) @db.Decimal(6, 2)
+  createdAt   DateTime @default(now())
+}
+
+model MunicipalPartner {
+  id                 String   @id @default(uuid())
+  authorityName      String
+  authorityType      String   // MUNICIPALITY, GRAM_PANCHAYAT
+  city               String
+  district           String
+  state              String
+  contactPerson      String
+  contactEmail       String
+  contactPhone       String?
+  registrationNumber String?
+  isApproved         Boolean  @default(false)
+  approvedAt         DateTime?
+  approvedById       String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+model BusinessPartnership {
+  id                 String          @id @default(uuid())
+  businessName       String
+  partnerCategory    PartnerCategory
+  contactPerson      String
+  email              String
+  phone              String?
+  address            String
+  city               String
+  district           String?
+  state              String
+  postalCode         String?
+  regulatoryDocRef   String?
+  supportedPlastics  String[]
+  serviceArea        String
+  dailyCapacityKg    Decimal?        @db.Decimal(12, 2)
+  vehicleCount       Int?
+  status             String          @default("PENDING") // PENDING, APPROVED, REJECTED
+  rejectionReason    String?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+}
+
+model CollectionVehicle {
+  id                 String          @id @default(uuid())
+  registrationNumber String          @unique
+  vehicleType        VehicleCategory
+  makeModel          String?
+  maxLoadKg          Decimal         @db.Decimal(10, 2)
+  currentLoadKg      Decimal         @default(0) @db.Decimal(10, 2)
+  supportedPlastics  String[]
+  serviceArea        String
+  isAvailable        Boolean         @default(true)
+  isVerified         Boolean         @default(false)
+  gpsTrackingActive  Boolean         @default(false)
+  gpsConsentGranted  Boolean         @default(false)
+  lastKnownLat       Decimal?        @db.Decimal(10, 7)
+  lastKnownLng       Decimal?        @db.Decimal(10, 7)
+  lastLocationAt     DateTime?
+  externalGpsProvider String?
+  deletedAt          DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  drivers            VehicleDriver[]
+  assignments        VehicleAssignment[]
+  locations          VehicleLocation[]
+  maintenances       VehicleMaintenance[]
+  routes             CollectionRoute[]
+
+  @@index([isAvailable, isVerified])
+  @@index([serviceArea])
+}
+
+model VehicleDriver {
+  id            String            @id @default(uuid())
+  vehicleId     String
+  vehicle       CollectionVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  collectorId   String?
+  fullName      String
+  licenseNumber String
+  phone         String?
+  isPrimary     Boolean           @default(true)
+  createdAt     DateTime          @default(now())
+}
+
+model VehicleAssignment {
+  id              String            @id @default(uuid())
+  vehicleId       String
+  vehicle         CollectionVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  pickupRequestId String
+  collectorId     String?
+  status          String            @default("ACTIVE") // ACTIVE, COMPLETED, CANCELLED
+  assignedById    String
+  assignedAt      DateTime          @default(now())
+  completedAt     DateTime?
+
+  @@index([vehicleId, status])
+  @@index([pickupRequestId])
+}
+
+model VehicleLocation {
+  id          String            @id @default(uuid())
+  vehicleId   String
+  vehicle     CollectionVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  latitude    Decimal           @db.Decimal(10, 7)
+  longitude   Decimal           @db.Decimal(10, 7)
+  speedKmh    Decimal?          @db.Decimal(6, 2)
+  headingDeg  Decimal?          @db.Decimal(6, 2)
+  recordedAt  DateTime          @default(now())
+
+  @@index([vehicleId, recordedAt])
+}
+
+model VehicleMaintenance {
+  id            String            @id @default(uuid())
+  vehicleId     String
+  vehicle       CollectionVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  scheduledDate DateTime
+  description   String
+  status        String            @default("SCHEDULED") // SCHEDULED, COMPLETED
+  createdAt     DateTime          @default(now())
+}
+
+model CollectionRoute {
+  id                  String            @id @default(uuid())
+  vehicleId           String
+  vehicle             CollectionVehicle @relation(fields: [vehicleId], references: [id])
+  routeName           String
+  estimatedDistanceKm Decimal?          @db.Decimal(8, 2)
+  estimatedDurationMin Int?
+  isEstimated         Boolean           @default(true)
+  status              String            @default("PLANNED") // PLANNED, IN_PROGRESS, COMPLETED
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  stops               RouteStop[]
+}
+
+model RouteStop {
+  id             String          @id @default(uuid())
+  routeId        String
+  route          CollectionRoute @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  stopOrder      Int
+  stopType       String          // PICKUP, COLLECTION_CENTER, RECYCLING_FACTORY
+  facilityId     String?
+  facility       Facility?       @relation(fields: [facilityId], references: [id])
+  address        String
+  latitude       Decimal?        @db.Decimal(10, 7)
+  longitude      Decimal?        @db.Decimal(10, 7)
+  estimatedArrivalAt DateTime?
+  completedAt    DateTime?
+
+  @@index([routeId, stopOrder])
+}
+
+model RecyclingProcess {
+  id                String            @id @default(uuid())
+  wasteBatchId      String
+  recyclingCenterId String
+  stage             RegenerationStage
+  notes             String?
+  evidenceUrls      String[]
+  recordedById      String
+  recordedAt        DateTime          @default(now())
+
+  @@index([wasteBatchId, recordedAt])
+}
+
+model RecycledMaterialBatch {
+  id                   String   @id @default(uuid())
+  outputBatchNumber    String   @unique // REGEN-2026-000001
+  recyclingCenterId    String
+  inputPlasticCategory String
+  outputMaterialType   String   // PET_FLAKES, HDPE_GRANULES, PP_PELLETS, LDPE_GRANULES, OTHER_RESIN
+  totalInputWeightKg   Decimal  @db.Decimal(10, 3)
+  outputWeightKg       Decimal  @db.Decimal(10, 3)
+  rejectedWeightKg     Decimal  @default(0) @db.Decimal(10, 3)
+  processingLossKg     Decimal  @default(0) @db.Decimal(10, 3)
+  qualityGrade         String?  // FOOD_GRADE, INDUSTRIAL_GRADE, STANDARD
+  evidenceUrls         String[]
+  massBalanceVerified  Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  inputs               RecycledMaterialBatchInput[]
+  dispatches           MaterialDispatch[]
+}
+
+model RecycledMaterialBatchInput {
+  id                      String                @id @default(uuid())
+  recycledMaterialBatchId String
+  recycledMaterialBatch   RecycledMaterialBatch @relation(fields: [recycledMaterialBatchId], references: [id], onDelete: Cascade)
+  wasteBatchId            String
+  contributedWeightKg     Decimal               @db.Decimal(10, 3)
+
+  @@unique([recycledMaterialBatchId, wasteBatchId])
+}
+
+model MaterialDispatch {
+  id                      String                @id @default(uuid())
+  recycledMaterialBatchId String
+  recycledMaterialBatch   RecycledMaterialBatch @relation(fields: [recycledMaterialBatchId], references: [id], onDelete: Cascade)
+  manufacturerName        String
+  destinationCity         String
+  dispatchedWeightKg      Decimal               @db.Decimal(10, 3)
+  dispatchedAt            DateTime              @default(now())
 }

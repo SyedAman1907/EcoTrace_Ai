@@ -43,7 +43,11 @@ export interface User {
   profile?: {
     address?: string;
     city?: string;
+    district?: string;
     state?: string;
+    postalCode?: string;
+    latitude?: number | string | null;
+    longitude?: number | string | null;
     preferredLang?: 'en' | 'te' | 'hi';
     cameraConsent?: boolean;
     locationConsent?: boolean;

@@ -4,21 +4,21 @@
 
 @layer base {
   :root {
-    --background: 84 24% 96%; /* #F5F7F2 Pearl White */
-    --foreground: 153 33% 13%; /* #172D23 Forest Green */
-    --card: 0 0% 100%;
-    --card-foreground: 153 33% 13%;
-    --primary: 142 71% 45%; /* #22C55E Eco Green */
+    --background: 90 22% 96%; /* #F6F8F4 */
+    --foreground: 156 38% 13%; /* #142D23 */
+    --card: 0 0% 100%; /* #FFFFFF */
+    --card-foreground: 156 38% 13%;
+    --primary: 142 71% 45%; /* #22C55E */
     --primary-foreground: 0 0% 100%;
-    --secondary: 153 33% 13%; /* #172D23 Forest Green */
-    --secondary-foreground: 84 24% 96%;
-    --muted: 90 14% 90%;
-    --muted-foreground: 153 15% 40%;
+    --secondary: 156 38% 13%; /* #142D23 */
+    --secondary-foreground: 90 22% 96%;
+    --muted: 90 16% 91%;
+    --muted-foreground: 215 16% 47%; /* #64748B */
     --accent: 142 71% 45%;
     --accent-foreground: 0 0% 100%;
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 60%; /* #EF4444 */
     --destructive-foreground: 0 0% 98%;
-    --border: 150 12% 84%;
+    --border: 150 12% 86%;
     --input: 150 12% 84%;
     --ring: 142 71% 45%;
     --radius: 0.75rem;
@@ -50,6 +50,6 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground font-sans;
+    @apply bg-background text-foreground font-sans antialiased;
   }
 }

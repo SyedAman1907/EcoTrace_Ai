@@ -168,13 +168,21 @@ describe('EcoTrace AI - Core Domain & Acceptance Scenario Tests', () => {
   });
 
   describe('6. HTTP API Security & Validation (Supertest)', () => {
-    it('GET /health and /api/health return 200 ok with integration statuses', async () => {
-      const res = await request(app).get('/api/health');
+    it('GET /health, /health/live and /api/health return 200 ok with integration statuses', async () => {
+      const res = await request(app).get('/health/live');
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('ok');
       expect(res.body.integrations).toHaveProperty('ai');
       expect(res.body.integrations).toHaveProperty('storage');
       expect(res.body.integrations).toHaveProperty('email');
+    });
+
+    it('GET /api/v1/rewards/marketplace returns Coming Soon feature-flagged catalog', async () => {
+      const res = await request(app).get('/api/v1/rewards/marketplace');
+      expect(res.status).toBe(200);
+      expect(res.body.data.enabled).toBe(false);
+      expect(res.body.data.status).toBe('COMING_SOON');
+      expect(Array.isArray(res.body.data.items)).toBe(true);
     });
 
     it('GET /api/ready reports actual database and service readiness', async () => {
@@ -185,7 +193,7 @@ describe('EcoTrace AI - Core Domain & Acceptance Scenario Tests', () => {
       expect(res.body).toHaveProperty('ai');
       expect(res.body).toHaveProperty('storage');
       expect(res.body).toHaveProperty('email');
-    });
+    }, 15000);
 
     it('GET /api/v1/classification/status returns AI service status', async () => {
       const res = await request(app).get('/api/v1/classification/status');

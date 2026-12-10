@@ -1,97 +1,53 @@
-# EcoTrace AI — AI-Powered Plastic Waste Tracking & Recycling Management Platform
+# EcoTrace AI — AI-Powered Plastic Waste Tracking, Recycling & Regeneration Platform
 
-## 1. Project Overview
-**EcoTrace AI** is a production-ready PERN (PostgreSQL, Express.js, React, Node.js) platform that connects **Waste Contributors**, **Waste Collectors**, **Recycling Centers**, and **Administrators** through a centralized, auditable plastic waste traceability system. Every registered batch receives a cryptographic **QR-Based Digital Waste Passport** (`ECO-YYYY-XXXXXX`), advisory AI resin triage, strict backend lifecycle state transitions, mass-balance verification, automated idempotent rewards, fraud risk screening, and verifiable PDF recycling certificates.
+**EcoTrace AI** is a production-ready PERN (PostgreSQL, Express.js, React, Node.js) platform connecting **Waste Contributors**, **Waste Collectors**, **Recycling Centers**, **Municipal/Business Partners**, and **Administrators** through QR-based Digital Waste Passports, Gemini multimodal plastic classification, Cloudinary evidence storage, live GPS fleet tracking, and mass-balance verified regeneration passports.
 
-## 2. Problem Statement & Solution
-- **Problem**: Plastic recycling chains suffer from unverified collection claims, lack of material traceability, double-counting of recycled quantities, and low contributor engagement.
-- **Solution**: EcoTrace AI enforces end-to-end digital custody from registration to final recycling verification using PostgreSQL decimal mass-balance reconciliation (`Received = Recycled + Rejected + Processing Loss + Remaining Inventory`), atomic idempotent reward credits, and role-based operational portals.
+## Features
+- **3-Step Waste Registration & Automatic Gemini Classification**: Instant preview, client-side image compression, automatic Gemini resin triage (`PET`, `HDPE`, `PVC`, `LDPE`, `PP`, `PS`, `OTHER`, `UNKNOWN`, `NON_PLASTIC`, `MIXED_PLASTIC`), Nominatim reverse-geocoded pickup address, interactive map pin, and dynamic PostgreSQL reward preview.
+- **QR Digital Waste Passports**: Generates high-contrast scannable QR URLs (`${CLIENT_URL}/track/<batchNumber>?t=<qrToken>`) with zero PII, camera/URL/manual scanning, and immutable lifecycle timelines.
+- **Real-World Recycling Network (EcoMap)**: Interactive React-Leaflet map with OpenStreetMap, Nominatim, Overpass discovery, distance filters (`5–250 km`), category/plastic filters, verified partner badges, and live collection van markers.
+- **Live Collection Fleet & GPS Tracking**: Collector `Start Trip` / `End Trip` with `watchPosition`, throttled PostgreSQL history, authenticated Socket.IO broadcasts, and ETA calculation.
+- **Mass Balance & Plastic Regeneration**: Enforces `Received = Recycled + Rejected + Loss + Remaining` in PostgreSQL transactions, issues PDF certificates with verification QR codes, and tracks multi-stage regeneration (`REGEN-...` flake/pellet/granule passports).
+- **Automated Collection Rewards & EcoRewards Marketplace**: Credits reward points atomically upon collector weight verification with idempotency keys; features an illustrative `Coming Soon` marketplace gated by server-side feature flag (`FEATURE_ECOREWARDS_MARKETPLACE`).
+- **Production Security & Rate Limiting**: Helmet CSP, strict CORS allowlist, JWT access/refresh rotation, bcryptjs, Zod validation, request IDs, structured JSON logging, and per-endpoint `express-rate-limit` protections.
 
-## 3. Technology Stack
-- **Frontend**: React 18, Vite, TypeScript, Tailwind CSS, Shadcn-style UI primitives, Lucide React, Framer Motion, React Router, TanStack Query, Recharts, Leaflet + OpenStreetMap, HTML5-QRCode, Socket.IO Client.
-- **Backend**: Node.js, Express.js, TypeScript, Socket.IO, Zod, JWT (Access + Refresh Token rotation), bcryptjs, Multer, Swagger/OpenAPI.
-- **Database**: PostgreSQL + Prisma ORM (33 normalized models, UUID primary keys, Decimal weight fields, foreign keys, indexes, soft deletion).
-- **AI & External Services**: Google Gemini Vision API (advisory plastic classification + multilingual AI Waste Assistant in English, Telugu, Hindi), Cloudinary (image storage with local dev fallback), QRCode, Nodemailer, PDFKit.
+## Technology Stack
+- **Frontend**: React 18, Vite, TypeScript, Tailwind CSS, Lucide Icons, React Router, TanStack Query, Recharts, React-Leaflet, HTML5-QRCode, Socket.IO Client.
+- **Backend**: Node.js, Express.js, TypeScript, Socket.IO, Zod, JWT, bcryptjs, Multer, `express-rate-limit`, PDFKit, QRCode, Nodemailer, Swagger/OpenAPI.
+- **Database & Services**: PostgreSQL + Prisma ORM, Google Gemini Vision API, Cloudinary, OpenStreetMap Nominatim & Overpass API, OSRM Routing.
 
-## 4. Project Structure
-```text
-Plastic/
-├── .env.example
-├── package.json
-├── server/
-│   ├── prisma/
-│   │   ├── schema.prisma
-│   │   └── seed.ts
-│   ├── railway.toml
-│   └── src/
-│       ├── config/         # env, prisma, swagger
-│       ├── middleware/     # auth, rbac, validate, upload, errorHandler
-│       ├── modules/        # auth, users, waste, classification, collectors,
-│       │                   # pickups, recycling, rewards, fraud, analytics,
-│       │                   # challenges, notifications, reports
-│       ├── services/       # email, storage, audit
-│       ├── sockets/        # authenticated Socket.IO server
-│       ├── tests/          # Vitest + Supertest suite
-│       ├── utils/          # crypto, errors, response helpers
-│       ├── app.ts
-│       └── server.ts
-└── client/
-    ├── railway.toml
-    └── src/
-        ├── components/     # UI primitives, QRScannerModal, TrackingTimeline,
-        │                   # RecyclingMap, ChatbotWidget, StatusBadge
-        ├── context/        # AuthContext, ThemeContext, SocketContext
-        ├── layouts/        # DashboardLayout
-        ├── pages/          # public/, contributor/, collector/, recycler/, admin/
-        ├── services/       # Axios API client with refresh interceptor
-        └── types/
-```
-
-## 5. Local Setup & Installation
-
-### Prerequisites
-- Node.js >= 20
-- PostgreSQL >= 14
-
-### Steps
-1. Copy `.env.example` to `server/.env` and configure `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and optional service keys (`GEMINI_API_KEY`, `CLOUDINARY_*`, `SMTP_*`).
-2. Install dependencies:
-   ```bash
+## Local Installation
+1. Copy `.env.example` to `server/.env` and configure `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `GEMINI_API_KEY`, `CLOUDINARY_*`, `SMTP_*`, and `ADMIN_*`.
+2. Create `client/.env` with `VITE_API_URL=http://localhost:5000/api/v1` and `VITE_SOCKET_URL=http://localhost:5000`.
+3. Install dependencies and apply migrations:
+   ```powershell
    npm --prefix server install
    npm --prefix client install
-   ```
-3. Generate Prisma client, run migrations, and optionally seed reference data:
-   ```bash
    npm --prefix server run prisma:generate
-   npx --prefix server prisma migrate dev --name init
+   npx --prefix server prisma migrate deploy
    npm --prefix server run prisma:seed
    ```
-4. Start backend and frontend in separate terminals:
-   ```bash
+4. Start development servers:
+   ```powershell
    npm run dev:server
    npm run dev:client
    ```
-5. Open `http://localhost:5173` (Frontend) and `http://localhost:5000/api/docs` (Swagger API Docs).
 
-## 6. Testing & Production Builds
-```bash
+## Security & Rate Limiting
+- **Rate Limits**: General API (`300/15m`), Login (`5 failed/15m`), Registration (`5/hr`), Password Reset (`3/hr`), AI Classification (`10/min`), Image Upload (`20/10m`), Report Exports (`5/min`), Public Tracking (`60/min`), Facility Discovery (`10/min`), GPS Updates (`30/min`), Chatbot (`10/min`).
+- **Health Endpoints**: `GET /health/live` and `GET /health/ready` (plus Admin `/admin/integrations` diagnostics).
+
+## Testing & Load Testing
+```powershell
 npm --prefix server test
-npm --prefix server run lint
-npm --prefix server run build
-npm --prefix client run lint
-npm --prefix client run build
+npm run lint
+npm run build
+
+# k6 load test (50 -> 500 concurrent users)
+k6 run load-tests/ecotrace-load.js
 ```
 
-## 7. Railway Deployment Guide
-1. Create a Railway project and provision a **PostgreSQL** service.
-2. Deploy **Backend** from `/server` (`server/railway.toml`):
-   - Set `DATABASE_URL` (linked to Railway PostgreSQL), `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CLIENT_URL`, `CORS_ORIGINS`, `GEMINI_API_KEY`, `CLOUDINARY_*`, `SMTP_*`.
-   - Health check path: `/health`, readiness path: `/ready`.
-3. Deploy **Frontend** from `/client` (`client/railway.toml`):
-   - Set `VITE_API_URL=https://<your-backend>.up.railway.app/api/v1` and `VITE_SOCKET_URL=https://<your-backend>.up.railway.app`.
-
-## 8. Security & Limitations
-- Visual AI classification is **advisory only**; photographs cannot determine exact polymer composition. Human verification and resin codes (1–7) are prioritized.
-- Admin accounts cannot be created via public registration.
-- Collectors and Recycling Centers require explicit Admin approval before operational access.
-- Reward points are platform loyalty credits and do not represent cash currency.
+## Railway Deployment
+- **Backend**: `server/Dockerfile` / `server/railway.toml` runs `npx prisma migrate deploy && node dist/server.js` with `/health/live` healthcheck.
+- **Frontend**: `client/Dockerfile` / `client/railway.toml` serves the production Vite build.
+- **Backup & Restore**: Use `pg_dump "$DATABASE_URL" > backup.sql` and `psql "$DATABASE_URL" < backup.sql`.

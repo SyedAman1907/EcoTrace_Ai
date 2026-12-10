@@ -16,6 +16,7 @@ const updateProfileSchema = z.object({
   phone: z.string().min(7).max(20).optional(),
   address: z.string().max(300).optional(),
   city: z.string().max(100).optional(),
+  district: z.string().max(100).optional(),
   state: z.string().max(100).optional(),
   postalCode: z.string().max(20).optional(),
   latitude: z.coerce.number().optional(),
@@ -57,7 +58,7 @@ router.patch(
         update: profileFields,
         create: { userId, ...profileFields },
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     return sendSuccess(res, updated, 'Profile updated successfully');
   }

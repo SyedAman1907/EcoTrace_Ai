@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { uploadImages } from '../../middleware/upload';
 import { validate } from '../../middleware/validate';
+import { aiClassifyLimiter, chatbotLimiter } from '../../middleware/rateLimiter';
 import { aiService } from './ai.service';
 import { prisma } from '../../config/prisma';
 import { sendSuccess } from '../../utils/response';
@@ -25,6 +26,7 @@ router.get('/plastic-types', async (_req: Request, res: Response) => {
 router.post(
   '/analyze',
   authenticate,
+  aiClassifyLimiter,
   uploadImages.single('image'),
   async (req: Request, res: Response) => {
     if (!req.file) {
@@ -38,6 +40,7 @@ router.post(
 router.post(
   '/assistant',
   authenticate,
+  chatbotLimiter,
   validate({
     body: z.object({
       message: z.string().min(1).max(1000),

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" fill="none">
+  <rect width="200" height="140" rx="16" fill="#F6F8F4"/>
+  <rect x="84" y="36" width="32" height="62" rx="10" fill="#22C55E"/>
+  <rect x="90" y="24" width="20" height="12" rx="4" fill="#142D23"/>
+  <text x="100" y="124" text-anchor="middle" font-family="Inter,Arial" font-size="11" font-weight="600" fill="#64748B">Reusable Steel Bottle</text>
+</svg>

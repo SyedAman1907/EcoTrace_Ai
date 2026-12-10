@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" fill="none">
+  <rect width="200" height="140" rx="16" fill="#F6F8F4"/>
+  <circle cx="80" cy="70" r="24" fill="#142D23"/>
+  <circle cx="120" cy="70" r="24" fill="#22C55E"/>
+  <text x="100" y="124" text-anchor="middle" font-family="Inter,Arial" font-size="11" font-weight="600" fill="#64748B">Wireless Earbuds</text>
+</svg>

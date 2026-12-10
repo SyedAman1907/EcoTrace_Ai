@@ -4,6 +4,11 @@ import { authController } from './auth.controller';
 import { authenticate } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
 import {
+  loginLimiter,
+  passwordResetLimiter,
+  registerLimiter,
+} from '../../middleware/rateLimiter';
+import {
   forgotPasswordSchema,
   loginSchema,
   refreshSchema,
@@ -14,17 +19,18 @@ import {
 
 const router = Router();
 
-router.post('/register', validate({ body: registerSchema }), authController.register);
-router.post('/login', validate({ body: loginSchema }), authController.login);
+router.post('/register', registerLimiter, validate({ body: registerSchema }), authController.register);
+router.post('/login', loginLimiter, validate({ body: loginSchema }), authController.login);
 router.post('/refresh', validate({ body: refreshSchema }), authController.refresh);
 router.post('/logout', authController.logout);
 router.post('/verify-email', validate({ body: verifyEmailSchema }), authController.verifyEmail);
 router.post(
   '/resend-verification',
+  passwordResetLimiter,
   validate({ body: z.object({ email: z.string().trim().toLowerCase().email() }) }),
   authController.resendVerification
 );
-router.post('/forgot-password', validate({ body: forgotPasswordSchema }), authController.forgotPassword);
+router.post('/forgot-password', passwordResetLimiter, validate({ body: forgotPasswordSchema }), authController.forgotPassword);
 router.post('/reset-password', validate({ body: resetPasswordSchema }), authController.resetPassword);
 router.get('/me', authenticate, authController.me);
 router.patch(

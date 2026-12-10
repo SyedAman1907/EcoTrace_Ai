@@ -23,19 +23,19 @@ export function calculateRewardPoints(params: {
 }
 
 export const rewardsService = {
-  async creditRecyclingReward(
+  async creditCollectionReward(
     tx: Prisma.TransactionClient,
     params: {
       contributorId: string;
       wasteBatchId: string;
       batchNumber: string;
       plasticTypeId: string;
-      recycledWeightKg: number;
+      verifiedWeightKg: number;
       isCleanSegregated: boolean;
       idempotencyKey: string;
     }
   ) {
-    // Idempotency check: prevent duplicate credits for the same verification
+    // Idempotency check: prevent duplicate credits for the same collection
     const existingTx = await tx.rewardTransaction.findUnique({
       where: { idempotencyKey: params.idempotencyKey },
     });
@@ -52,7 +52,7 @@ export const rewardsService = {
     const cleanBonusPct = rule ? Number(rule.cleanSegregationBonusPct) : 0;
 
     const { basePoints, bonusPoints, totalPoints } = calculateRewardPoints({
-      recycledWeightKg: params.recycledWeightKg,
+      recycledWeightKg: params.verifiedWeightKg,
       pointsPerKg,
       isCleanSegregated: params.isCleanSegregated,
       cleanBonusPct,
@@ -82,12 +82,12 @@ export const rewardsService = {
         type: 'EARNED_RECYCLING',
         points: new Prisma.Decimal(totalPoints),
         idempotencyKey: params.idempotencyKey,
-        description: `Verified recycling of ${params.recycledWeightKg} kg (${rule?.plasticType.code || 'PLASTIC'}) for batch ${params.batchNumber}`,
+        description: `Verified collection of ${params.verifiedWeightKg} kg (${rule?.plasticType.code || 'PLASTIC'}) for batch ${params.batchNumber}`,
         metadata: {
           basePoints,
           bonusPoints,
           pointsPerKg,
-          recycledWeightKg: params.recycledWeightKg,
+          verifiedWeightKg: params.verifiedWeightKg,
         },
       },
     });
@@ -101,8 +101,8 @@ export const rewardsService = {
       data: {
         userId: params.contributorId,
         type: 'REWARD_CREDITED',
-        title: 'Reward Points Credited',
-        message: `You earned ${totalPoints} points for verified recycling of batch ${params.batchNumber}!`,
+        title: 'Collection Reward Points Credited',
+        message: `You earned ${totalPoints} points for verified collection of ${params.verifiedWeightKg} kg (${params.batchNumber})!`,
         link: '/contributor/rewards',
       },
     });

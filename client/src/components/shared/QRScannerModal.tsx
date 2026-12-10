@@ -3,6 +3,30 @@ import { Html5Qrcode } from 'html5-qrcode';
 import { Camera, QrCode, X } from 'lucide-react';
 import { Button, Card, Input } from '../ui/Primitives';
 
+function extractScanIdentifier(decodedText: string): string {
+  const trimmed = decodedText.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    try {
+      const url = new URL(trimmed);
+      const token = url.searchParams.get('t');
+      if (token) return token;
+      const match = url.pathname.match(/\/track\/([^/]+)/);
+      if (match) return decodeURIComponent(match[1]);
+    } catch {
+      // fall through
+    }
+  }
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      return parsed.token || parsed.batchNumber || trimmed;
+    } catch {
+      // fall through
+    }
+  }
+  return trimmed;
+}
+
 export function QRScannerModal({
   open,
   onClose,
@@ -14,58 +38,103 @@ export function QRScannerModal({
 }) {
   const [manualInput, setManualInput] = useState('');
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
+  const [cameras, setCameras] = useState<Array<{ id: string; label: string }>>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('');
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const isRunningRef = useRef(false);
+  const hasScannedRef = useRef(false);
+
+  const stopCamera = async () => {
+    if (scannerRef.current && isRunningRef.current) {
+      isRunningRef.current = false;
+      try {
+        await scannerRef.current.stop();
+        scannerRef.current.clear();
+      } catch {
+        // ignore stop errors
+      }
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
+    hasScannedRef.current = false;
+    let cancelled = false;
+
+    Html5Qrcode.getCameras()
+      .then((devices) => {
+        if (cancelled) return;
+        setCameras(devices);
+        if (devices.length > 0) {
+          const backCam = devices.find((d) => /back|rear|environment/i.test(d.label));
+          setSelectedCameraId((prev) => prev || (backCam ? backCam.id : devices[0].id));
+        } else {
+          setCameraError('No camera detected. Use manual Batch ID entry below.');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCameraError('Camera permission denied or unavailable. Use manual Batch ID below.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      stopCamera();
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !selectedCameraId) return;
     let active = true;
 
-    const startCamera = async () => {
+    const start = async () => {
+      await stopCamera();
       try {
         setCameraError(null);
         const qr = new Html5Qrcode('ecotrace-qr-reader');
         scannerRef.current = qr;
-        setScanning(true);
         await qr.start(
-          { facingMode: 'environment' },
+          selectedCameraId,
           { fps: 10, qrbox: { width: 220, height: 220 } },
-          (decodedText) => {
-            if (!active) return;
-            try {
-              const parsed = JSON.parse(decodedText);
-              onScan(parsed.token || parsed.batchNumber || decodedText);
-            } catch {
-              onScan(decodedText);
-            }
-            qr.stop().catch(() => {});
+          async (decodedText) => {
+            if (!active || hasScannedRef.current) return;
+            hasScannedRef.current = true;
+            const identifier = extractScanIdentifier(decodedText);
+            await stopCamera();
+            onScan(identifier);
             onClose();
           },
           () => {}
         );
+        if (active) isRunningRef.current = true;
       } catch {
-        setCameraError('Camera access unavailable. Use manual Batch ID or QR Token below.');
-        setScanning(false);
+        if (active) {
+          setCameraError('Unable to start selected camera. Try another camera or manual entry.');
+        }
       }
     };
 
-    startCamera();
-
+    start();
     return () => {
       active = false;
-      if (scannerRef.current && scanning) {
-        scannerRef.current.stop().catch(() => {});
-      }
+      stopCamera();
     };
-  }, [open]);
+  }, [open, selectedCameraId]);
 
   if (!open) return null;
 
-  const handleManualSubmit = (e: React.FormEvent) => {
+  const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualInput.trim()) return;
-    onScan(manualInput.trim());
+    await stopCamera();
+    onScan(extractScanIdentifier(manualInput));
     setManualInput('');
+    onClose();
+  };
+
+  const handleClose = async () => {
+    await stopCamera();
     onClose();
   };
 
@@ -77,10 +146,25 @@ export function QRScannerModal({
             <QrCode className="w-5 h-5 text-[#22C55E]" />
             <span>Scan Waste Passport QR</span>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" onClick={handleClose}>
             <X className="w-4 h-4" />
           </Button>
         </div>
+
+        {cameras.length > 1 && (
+          <select
+            value={selectedCameraId}
+            onChange={(e) => setSelectedCameraId(e.target.value)}
+            className="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs"
+            aria-label="Select camera"
+          >
+            {cameras.map((c, idx) => (
+              <option key={c.id} value={c.id}>
+                {c.label || `Camera ${idx + 1}`}
+              </option>
+            ))}
+          </select>
+        )}
 
         <div
           id="ecotrace-qr-reader"

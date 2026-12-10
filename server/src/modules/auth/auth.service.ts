@@ -180,8 +180,8 @@ export const authService = {
             address: input.address!,
             city: input.city!,
             state: input.state!,
-            latitude: input.latitude ?? 17.385,
-            longitude: input.longitude ?? 78.4867,
+            latitude: input.latitude ?? null,
+            longitude: input.longitude ?? null,
             supportedPlastics: input.supportedPlastics?.length
               ? input.supportedPlastics
               : ['PET', 'HDPE', 'PP'],
@@ -193,7 +193,7 @@ export const authService = {
       }
 
       return created;
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     // Non-blocking email delivery (Gmail SMTP in prod/configured env, console fallback otherwise)
     emailService.sendWelcomeAndVerification(user.email, user.fullName, rawVerifyToken);

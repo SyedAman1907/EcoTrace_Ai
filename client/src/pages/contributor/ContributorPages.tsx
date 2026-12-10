@@ -1,17 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, Download, Gift, MapPin, Recycle, Trophy } from 'lucide-react';
+import { Award, Download, Gift, MapPin, Package, Recycle, Trophy, Truck } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
-import { Button, Card, EmptyState, Input, StatCard } from '../../components/ui/Primitives';
+import { useSocket } from '../../context/SocketContext';
+import { Button, Card, EmptyState, Input, Skeleton, StatCard } from '../../components/ui/Primitives';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 import { TrackingTimeline } from '../../components/shared/TrackingTimeline';
 import { RecyclingMap } from '../../components/shared/RecyclingMap';
 
 export function MyWasteBatchesPage() {
   const [search, setSearch] = useState('');
-  const { data } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['batches', search],
     queryFn: async () => {
       const res = await api.get(`/waste?search=${encodeURIComponent(search)}`);
@@ -36,46 +37,112 @@ export function MyWasteBatchesPage() {
         </div>
       </div>
 
-      <Card className="overflow-x-auto">
-        <table className="w-full text-sm text-left">
-          <thead className="border-b border-border bg-muted/40 text-xs uppercase">
-            <tr>
-              <th className="p-3.5">Batch ID</th>
-              <th className="p-3.5">Category</th>
-              <th className="p-3.5">Est. / Recycled</th>
-              <th className="p-3.5">Mode</th>
-              <th className="p-3.5">Status</th>
-              <th className="p-3.5">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {(data || []).map((b: any) => (
-              <tr key={b.id} className="hover:bg-muted/30">
-                <td className="p-3.5 font-mono font-semibold">{b.batchNumber}</td>
-                <td className="p-3.5">{b.plasticType?.code || 'OTHER'}</td>
-                <td className="p-3.5">
-                  {b.estimatedWeightKg} kg / {b.recycledWeightKg ?? '—'} kg
-                </td>
-                <td className="p-3.5 text-xs">{b.deliveryMode}</td>
-                <td className="p-3.5">
-                  <StatusBadge status={b.status} />
-                </td>
-                <td className="p-3.5">
-                  <Link to={`/contributor/track/${b.batchNumber}`}>
-                    <Button size="sm" variant="outline">Track</Button>
-                  </Link>
-                </td>
+      {isLoading ? (
+        <div className="space-y-2">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-14" />
+          ))}
+        </div>
+      ) : isError ? (
+        <Card className="p-6 text-center space-y-3">
+          <p className="text-sm text-red-600">Unable to load your waste batches.</p>
+          <Button size="sm" variant="outline" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </Card>
+      ) : !data || data.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title="No waste batches found"
+          description="Register your first plastic waste batch to generate a Digital Waste Passport QR."
+          action={
+            <Link to="/contributor/register-waste">
+              <Button size="sm">Register Waste</Button>
+            </Link>
+          }
+        />
+      ) : (
+        <Card className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="border-b border-border bg-muted/40 text-xs uppercase">
+              <tr>
+                <th className="p-3.5">Batch</th>
+                <th className="p-3.5">Category</th>
+                <th className="p-3.5">Est. / Verified</th>
+                <th className="p-3.5">Mode</th>
+                <th className="p-3.5">Status</th>
+                <th className="p-3.5">Reward</th>
+                <th className="p-3.5">Date</th>
+                <th className="p-3.5">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </Card>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {data.map((b: any) => (
+                <tr key={b.id} className="hover:bg-muted/30">
+                  <td className="p-3.5">
+                    <div className="flex items-center gap-2.5">
+                      {b.images?.[0]?.imageUrl && (
+                        <img
+                          src={b.images[0].imageUrl}
+                          alt={b.batchNumber}
+                          className="w-9 h-9 rounded-lg object-cover border border-border shrink-0"
+                        />
+                      )}
+                      <div>
+                        <p className="font-mono font-semibold text-xs">{b.batchNumber}</p>
+                        <p className="text-xs text-muted-foreground truncate max-w-[140px]">
+                          {b.title || 'Plastic Batch'}
+                        </p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="p-3.5 font-medium">{b.plasticType?.code || 'OTHER'}</td>
+                  <td className="p-3.5 text-xs">
+                    {b.estimatedWeightKg} kg / {b.collectedWeightKg ?? '—'} kg
+                  </td>
+                  <td className="p-3.5 text-xs">{b.deliveryMode}</td>
+                  <td className="p-3.5">
+                    <StatusBadge status={b.status} />
+                  </td>
+                  <td className="p-3.5 text-xs">
+                    {b.rewardCredited ? (
+                      <span className="text-[#22C55E] font-semibold">Credited</span>
+                    ) : (
+                      <span className="text-muted-foreground">Pending</span>
+                    )}
+                  </td>
+                  <td className="p-3.5 text-xs text-muted-foreground">
+                    {new Date(b.createdAt).toLocaleDateString()}
+                  </td>
+                  <td className="p-3.5">
+                    <div className="flex items-center gap-1.5">
+                      <Link to={`/contributor/track/${b.batchNumber}`}>
+                        <Button size="sm" variant="outline">Track</Button>
+                      </Link>
+                      {b.qrCode?.qrDataUrl && (
+                        <a href={b.qrCode.qrDataUrl} download={`${b.batchNumber}-qr.png`}>
+                          <Button size="sm" variant="ghost" title="Download QR">
+                            <Download className="w-3.5 h-3.5" />
+                          </Button>
+                        </a>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Card>
+      )}
     </div>
   );
 }
 
 export function BatchTrackDetailPage() {
   const { batchNumber } = useParams();
+  const { socket } = useSocket();
+  const [liveVan, setLiveVan] = useState<any>(null);
+
   const { data } = useQuery({
     queryKey: ['batch-detail', batchNumber],
     queryFn: async () => {
@@ -85,7 +152,23 @@ export function BatchTrackDetailPage() {
     enabled: Boolean(batchNumber),
   });
 
+  useEffect(() => {
+    if (!socket) return;
+    const onVehicleLoc = (payload: any) => {
+      if (!data || payload.batchId === data.id || !payload.batchId) {
+        setLiveVan(payload);
+      }
+    };
+    socket.on('vehicle:location', onVehicleLoc);
+    return () => {
+      socket.off('vehicle:location', onVehicleLoc);
+    };
+  }, [socket, data?.id]);
+
   if (!data) return <p className="text-sm text-muted-foreground">Loading batch passport...</p>;
+
+  const isStale =
+    liveVan?.lastLocationAt && Date.now() - new Date(liveVan.lastLocationAt).getTime() > 30_000;
 
   return (
     <div className="space-y-6">
@@ -96,6 +179,27 @@ export function BatchTrackDetailPage() {
         </div>
         <StatusBadge status={data.status} />
       </div>
+
+      {liveVan && (
+        <Card className="p-4 border-[#22C55E]/50 bg-[#22C55E]/5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 font-semibold">
+            <Truck className="w-4 h-4 text-[#22C55E]" />
+            <span>
+              Live Collection Van: {liveVan.registrationNumber} ({liveVan.collectorName})
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            {liveVan.distanceRemainingKm !== null && (
+              <span>Distance: {liveVan.distanceRemainingKm} km</span>
+            )}
+            {liveVan.etaMinutes !== null && <span>ETA: ~{liveVan.etaMinutes} min</span>}
+            <span>
+              Updated: {new Date(liveVan.lastLocationAt).toLocaleTimeString()}
+              {isStale ? ' (Stale)' : ' (Live)'}
+            </span>
+          </div>
+        </Card>
+      )}
 
       <div className="grid md:grid-cols-3 gap-6">
         <Card className="p-5 text-center space-y-3">
@@ -119,88 +223,76 @@ export function BatchTrackDetailPage() {
 }
 
 export function RewardWalletPage() {
-  const qc = useQueryClient();
-  const [rewardTitle, setRewardTitle] = useState('Eco Store Digital Coupon (500 pts)');
-  const [points, setPoints] = useState('500');
-  const [msg, setMsg] = useState('');
-
   const { data: wallet } = useQuery({
     queryKey: ['reward-wallet'],
-    queryFn: async () => {
-      const res = await api.get('/rewards/wallet');
-      return res.data.data;
-    },
+    queryFn: async () => (await api.get('/rewards/wallet')).data.data,
   });
 
-  const handleRedeem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMsg('');
-    try {
-      await api.post('/rewards/redeem', { pointsSpent: Number(points), rewardTitle });
-      setMsg('Reward coupon generated!');
-      qc.invalidateQueries({ queryKey: ['reward-wallet'] });
-    } catch (err: any) {
-      setMsg(err.response?.data?.message || 'Redemption failed');
-    }
-  };
+  const { data: marketplace } = useQuery({
+    queryKey: ['rewards-marketplace'],
+    queryFn: async () => (await api.get('/rewards/marketplace')).data.data,
+  });
 
   return (
     <div className="space-y-6">
       <div className="grid sm:grid-cols-3 gap-4">
-        <StatCard title="Available Balance" value={`${wallet?.balancePoints ?? 0} pts`} icon={Award} accent />
+        <StatCard title="Available Points" value={`${wallet?.balancePoints ?? 0} pts`} icon={Award} accent />
         <StatCard title="Lifetime Earned" value={`${wallet?.lifetimeEarned ?? 0} pts`} icon={Recycle} />
-        <StatCard title="Lifetime Redeemed" value={`${wallet?.lifetimeRedeemed ?? 0} pts`} icon={Gift} />
+        <StatCard title="Marketplace Status" value="Coming Soon" icon={Gift} />
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
         <Card className="p-5 space-y-4">
-          <h3 className="font-bold text-sm">Redeem Points for Digital Coupons</h3>
+          <div className="flex items-center justify-between">
+            <h3 className="font-bold text-sm">EcoRewards Marketplace</h3>
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              Coming Soon
+            </span>
+          </div>
           <p className="text-xs text-muted-foreground">
-            Points are platform loyalty rewards and do not represent cash currency.
+            {marketplace?.notice || 'Marketplace redemptions are coming soon. Points are safely stored in your wallet.'}
           </p>
-          {msg && <p className="text-xs font-semibold text-[#22C55E]">{msg}</p>}
-          <form onSubmit={handleRedeem} className="space-y-3">
-            <select
-              value={rewardTitle}
-              onChange={(e) => {
-                setRewardTitle(e.target.value);
-                setPoints(e.target.value.includes('200') ? '200' : '500');
-              }}
-              className="flex h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
-            >
-              <option value="Eco Store Digital Coupon (500 pts)">Eco Store Digital Coupon (500 pts)</option>
-              <option value="Campus Canteen Green Voucher (200 pts)">Campus Canteen Green Voucher (200 pts)</option>
-            </select>
-            <Button type="submit">Redeem {points} Points</Button>
-          </form>
-
-          {wallet?.redemptions?.length > 0 && (
-            <div className="pt-3 border-t border-border space-y-2">
-              <p className="text-xs font-semibold">Your Digital Coupons</p>
-              {wallet.redemptions.map((r: any) => (
-                <div key={r.id} className="p-2.5 rounded-xl bg-muted text-xs flex justify-between">
-                  <span>{r.rewardTitle}</span>
-                  <span className="font-mono font-bold text-[#22C55E]">{r.couponCode}</span>
+          <div className="grid sm:grid-cols-2 gap-3">
+            {(marketplace?.items || []).map((item: any) => (
+              <div key={item.id} className="p-3 rounded-xl border border-border space-y-2">
+                <img
+                  src={item.image}
+                  alt={item.title}
+                  loading="lazy"
+                  className="w-full h-24 object-contain rounded-lg bg-[#F6F8F4]"
+                />
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold">{item.title}</span>
+                  <span className="font-bold text-[#22C55E]">~{item.illustrativePoints} pts</span>
                 </div>
-              ))}
-            </div>
-          )}
+                <Button size="sm" variant="outline" className="w-full" disabled>
+                  Coming Soon
+                </Button>
+              </div>
+            ))}
+          </div>
         </Card>
 
         <Card className="p-5 space-y-3">
           <h3 className="font-bold text-sm">Immutable Reward Ledger</h3>
-          <div className="space-y-2 max-h-72 overflow-y-auto">
-            {(wallet?.transactions || []).map((t: any) => (
-              <div key={t.id} className="p-3 rounded-xl border border-border flex justify-between text-xs">
-                <div>
-                  <p className="font-semibold">{t.description}</p>
-                  <p className="text-muted-foreground">{new Date(t.createdAt).toLocaleString()}</p>
+          <div className="space-y-2 max-h-96 overflow-y-auto">
+            {(wallet?.transactions || []).length === 0 ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">
+                No reward transactions yet. Points are credited immediately after verified collection.
+              </p>
+            ) : (
+              (wallet?.transactions || []).map((t: any) => (
+                <div key={t.id} className="p-3 rounded-xl border border-border flex justify-between text-xs">
+                  <div>
+                    <p className="font-semibold">{t.description}</p>
+                    <p className="text-muted-foreground">{new Date(t.createdAt).toLocaleString()}</p>
+                  </div>
+                  <span className={`font-bold ${Number(t.points) >= 0 ? 'text-[#22C55E]' : 'text-red-500'}`}>
+                    {Number(t.points) >= 0 ? `+${t.points}` : t.points} pts
+                  </span>
                 </div>
-                <span className={`font-bold ${Number(t.points) >= 0 ? 'text-[#22C55E]' : 'text-red-500'}`}>
-                  {Number(t.points) >= 0 ? `+${t.points}` : t.points} pts
-                </span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </Card>
       </div>
@@ -323,20 +415,32 @@ export function LeaderboardAndMapPage() {
 export function ProfileSettingsPage() {
   const { user, refreshUser } = useAuth();
   const [fullName, setFullName] = useState(user?.fullName || '');
+  const [address, setAddress] = useState(user?.profile?.address || '');
   const [city, setCity] = useState(user?.profile?.city || '');
+  const [district, setDistrict] = useState(user?.profile?.district || '');
+  const [state, setState] = useState(user?.profile?.state || '');
+  const [postalCode, setPostalCode] = useState(user?.profile?.postalCode || '');
   const [lang, setLang] = useState<'en' | 'te' | 'hi'>(user?.profile?.preferredLang || 'en');
   const [saved, setSaved] = useState(false);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.patch('/users/profile', { fullName, city, preferredLang: lang });
+    await api.patch('/users/profile', {
+      fullName,
+      address,
+      city,
+      district,
+      state,
+      postalCode,
+      preferredLang: lang,
+    });
     await refreshUser();
     setSaved(true);
   };
 
   return (
     <Card className="max-w-lg p-6 space-y-4">
-      <h2 className="text-xl font-bold">Profile & Preferences</h2>
+      <h2 className="text-xl font-bold">Profile &amp; Location Settings</h2>
       {saved && <p className="text-xs text-[#22C55E] font-semibold">Profile saved!</p>}
       <form onSubmit={save} className="space-y-3">
         <div className="space-y-1">
@@ -344,8 +448,26 @@ export function ProfileSettingsPage() {
           <Input value={fullName} onChange={(e) => setFullName(e.target.value)} />
         </div>
         <div className="space-y-1">
-          <label className="text-xs font-medium">City</label>
-          <Input value={city} onChange={(e) => setCity(e.target.value)} />
+          <label className="text-xs font-medium">Street Address</label>
+          <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, house/building no." />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <label className="text-xs font-medium">City</label>
+            <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Nandyal" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">District</label>
+            <Input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="e.g. Nandyal" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">State</label>
+            <Input value={state} onChange={(e) => setState(e.target.value)} placeholder="e.g. Andhra Pradesh" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">PIN Code</label>
+            <Input value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="518501" />
+          </div>
         </div>
         <div className="space-y-1">
           <label className="text-xs font-medium">Preferred Language</label>

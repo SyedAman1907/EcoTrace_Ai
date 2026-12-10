@@ -19,6 +19,9 @@ export interface RegisterWasteInput {
   deliveryMode: DeliveryMode;
   pickupAddress?: string;
   pickupCity?: string;
+  pickupDistrict?: string;
+  pickupState?: string;
+  pickupPostalCode?: string;
   pickupLat?: number;
   pickupLng?: number;
   preferredPickupAt?: string;
@@ -118,6 +121,9 @@ export const wasteService = {
           segregationQuality: input.isCleanSegregated ? 'CLEAN' : 'MODERATE',
           pickupAddress: input.pickupAddress,
           pickupCity: input.pickupCity,
+          pickupDistrict: input.pickupDistrict,
+          pickupState: input.pickupState,
+          pickupPostalCode: input.pickupPostalCode,
           pickupLat: input.pickupLat !== undefined ? new Prisma.Decimal(input.pickupLat) : undefined,
           pickupLng: input.pickupLng !== undefined ? new Prisma.Decimal(input.pickupLng) : undefined,
           preferredPickupAt: input.preferredPickupAt ? new Date(input.preferredPickupAt) : undefined,
@@ -208,6 +214,9 @@ export const wasteService = {
             status: 'REQUESTED',
             address: input.pickupAddress!,
             city: input.pickupCity,
+            district: input.pickupDistrict,
+            state: input.pickupState,
+            postalCode: input.pickupPostalCode,
             latitude: input.pickupLat !== undefined ? new Prisma.Decimal(input.pickupLat) : undefined,
             longitude: input.pickupLng !== undefined ? new Prisma.Decimal(input.pickupLng) : undefined,
             preferredDate: input.preferredPickupAt

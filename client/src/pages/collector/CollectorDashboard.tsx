@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, MapPin, QrCode, Scale, Truck, WifiOff } from 'lucide-react';
+import { CheckCircle2, MapPin, Navigation, QrCode, Scale, Truck, WifiOff } from 'lucide-react';
 import { api } from '../../services/api';
 import { Button, Card, Input, StatCard } from '../../components/ui/Primitives';
 import { StatusBadge } from '../../components/shared/StatusBadge';
@@ -13,6 +13,10 @@ export function CollectorDashboard() {
   const [measuredWeight, setMeasuredWeight] = useState('');
   const [verifiedCategory, setVerifiedCategory] = useState('PET');
   const [selectedCenterId, setSelectedCenterId] = useState('');
+  const [selectedVehicleId, setSelectedVehicleId] = useState('');
+  const [gpsActive, setGpsActive] = useState(false);
+  const watchIdRef = useRef<number | null>(null);
+  const lastGpsSentRef = useRef<number>(0);
   const [msg, setMsg] = useState('');
   const [offlineQueue, setOfflineQueue] = useState<any[]>(() => {
     try {
@@ -31,6 +35,68 @@ export function CollectorDashboard() {
     queryKey: ['centers-list'],
     queryFn: async () => (await api.get('/recycling/centers')).data.data,
   });
+
+  const { data: fleetVehicles } = useQuery({
+    queryKey: ['collector-vehicles'],
+    queryFn: async () => (await api.get('/fleet/vehicles')).data.data,
+  });
+
+  const stopGpsTracking = async () => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    if (selectedVehicleId && gpsActive) {
+      await api.post(`/fleet/vehicles/${selectedVehicleId}/gps/stop`).catch(() => {});
+    }
+    setGpsActive(false);
+  };
+
+  useEffect(() => () => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+    }
+  }, []);
+
+  const startGpsTracking = () => {
+    if (!selectedVehicleId) {
+      setMsg('Select your collection vehicle before starting a trip.');
+      return;
+    }
+    if (!window.isSecureContext && window.location.hostname !== 'localhost') {
+      setMsg('GPS requires HTTPS or localhost.');
+      return;
+    }
+    if (!navigator.geolocation) {
+      setMsg('Device geolocation is unavailable.');
+      return;
+    }
+    setGpsActive(true);
+    setMsg('Trip started: live GPS tracking active.');
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async (pos) => {
+        const now = Date.now();
+        if (now - lastGpsSentRef.current < 3500) return;
+        lastGpsSentRef.current = now;
+        await api
+          .post(`/fleet/vehicles/${selectedVehicleId}/gps`, {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracyM: Math.round(pos.coords.accuracy),
+            speedKmh: pos.coords.speed ? Math.max(0, pos.coords.speed * 3.6) : undefined,
+            consentGranted: true,
+          })
+          .catch(() => {});
+      },
+      (err) => {
+        if (err.code === 1) setMsg('GPS permission denied by user.');
+        else if (err.code === 2) setMsg('GPS position unavailable on this device.');
+        else setMsg('GPS request timed out.');
+        stopGpsTracking();
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+  };
 
   if (isLoading) return <p className="text-sm">Loading collector portal...</p>;
 
@@ -88,8 +154,13 @@ export function CollectorDashboard() {
     }
 
     try {
-      await api.post(`/collectors/collect/${scannedBatch.id}`, payload);
-      setMsg(`Collection verified for ${scannedBatch.batchNumber}!`);
+      const res = await api.post(`/collectors/collect/${scannedBatch.id}`, payload);
+      const pts = res.data?.data?.rewardResult?.pointsCredited || 0;
+      setMsg(
+        `Collection verified for ${scannedBatch.batchNumber}!${
+          pts > 0 ? ` ${pts} reward points credited to contributor.` : ''
+        }`
+      );
       setScannedBatch(null);
       qc.invalidateQueries({ queryKey: ['collector-dashboard'] });
     } catch (err: any) {
@@ -132,12 +203,31 @@ export function CollectorDashboard() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => setScannerOpen(true)}>
             <QrCode className="w-4 h-4" /> Scan Waste QR
           </Button>
           <Button variant="outline" onClick={toggleAvailability}>
             {collector.isAvailable ? 'Status: Available' : 'Status: Offline'}
+          </Button>
+          <select
+            value={selectedVehicleId}
+            onChange={(e) => setSelectedVehicleId(e.target.value)}
+            className="h-10 rounded-xl border border-input bg-background px-3 text-xs"
+          >
+            <option value="">Select Vehicle for GPS...</option>
+            {(fleetVehicles || []).map((v: any) => (
+              <option key={v.id} value={v.id}>
+                {v.registrationNumber} ({v.serviceArea})
+              </option>
+            ))}
+          </select>
+          <Button
+            variant={gpsActive ? 'destructive' : 'secondary'}
+            onClick={gpsActive ? stopGpsTracking : startGpsTracking}
+          >
+            <Navigation className="w-4 h-4" />
+            {gpsActive ? 'End Trip (Stop GPS)' : 'Start Trip'}
           </Button>
         </div>
         {offlineQueue.length > 0 && (
@@ -203,7 +293,15 @@ export function CollectorDashboard() {
                   <StatusBadge status={a.pickupRequest?.wasteBatch?.status} />
                 </div>
                 <p className="text-muted-foreground">
-                  {a.pickupRequest?.address} • Est. {a.pickupRequest?.wasteBatch?.estimatedWeightKg} kg
+                  {[
+                    a.pickupRequest?.address,
+                    a.pickupRequest?.city,
+                    a.pickupRequest?.district,
+                    a.pickupRequest?.state,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}{' '}
+                  • Est. {a.pickupRequest?.wasteBatch?.estimatedWeightKg} kg
                 </p>
                 {a.status === 'PENDING' && (
                   <div className="flex gap-2">

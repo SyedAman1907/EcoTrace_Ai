@@ -43,3 +43,19 @@ api.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+export async function downloadAuthenticatedFile(endpoint: string, fallbackFilename: string) {
+  const res = await api.get(endpoint, { responseType: 'blob' });
+  const disposition = res.headers['content-disposition'] as string | undefined;
+  const match = disposition?.match(/filename="?([^"]+)"?/);
+  const filename = match ? match[1] : fallbackFilename;
+
+  const blobUrl = URL.createObjectURL(res.data);
+  const a = document.createElement('a');
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(blobUrl);
+}

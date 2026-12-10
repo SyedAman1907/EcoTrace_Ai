@@ -10,7 +10,6 @@ import {
 import { generateCertificateNumber, generateSecureToken } from '../../utils/crypto';
 import { validateStateTransition } from '../waste/stateMachine';
 import { verifyMassBalance } from './massBalance';
-import { rewardsService } from '../rewards/rewards.service';
 import { calculateAndRecordImpact } from '../analytics/impact.service';
 import { emitBatchUpdate, emitUserNotification } from '../../sockets/socket';
 import { emailService } from '../../services/email.service';
@@ -291,24 +290,9 @@ export const recyclingService = {
         });
       }
 
-      // Credit rewards atomically if not partial & not already credited & not flagged for fraud block
-      let rewardResult = null;
-      let finalStatus: WasteBatchStatus = nextStatus;
-
-      if (!isPartial && plasticType && params.recycledWeightKg > 0 && !batch.rewardCredited) {
-        rewardResult = await rewardsService.creditRecyclingReward(tx, {
-          contributorId: batch.contributorId,
-          wasteBatchId: batch.id,
-          batchNumber: batch.batchNumber,
-          plasticTypeId: plasticType.id,
-          recycledWeightKg: params.recycledWeightKg,
-          isCleanSegregated: batch.isCleanSegregated,
-          idempotencyKey: `REWARD:BATCH:${batch.id}`,
-        });
-        if (rewardResult.pointsCredited > 0) {
-          finalStatus = 'REWARD_CREDITED';
-        }
-      }
+      // Collection rewards are already credited upon collector verification;
+      // recycling verification never duplicates collection rewards.
+      const finalStatus: WasteBatchStatus = nextStatus;
 
       const updatedBatch = await tx.wasteBatch.update({
         where: { id: batch.id },
@@ -380,7 +364,6 @@ export const recyclingService = {
         batchNumber: batch.batchNumber,
         status: finalStatus,
         recycledWeightKg: params.recycledWeightKg,
-        pointsCredited: rewardResult?.pointsCredited || 0,
       });
 
       const contributor = await tx.user.findUnique({
@@ -393,7 +376,7 @@ export const recyclingService = {
           contributor.fullName,
           batch.batchNumber,
           params.recycledWeightKg,
-          rewardResult?.pointsCredited || 0,
+          0,
           certificate?.certificateNumber
         );
       }
@@ -402,7 +385,6 @@ export const recyclingService = {
         batch: updatedBatch,
         recyclingRecord: record,
         massBalance: mb,
-        rewardResult,
         impact,
         certificate,
       };

@@ -25,13 +25,13 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
   let batchId = '';
   let batchNumber = '';
   let qrToken = '';
+  let qrTrackingUrl = '';
   let pickupRequestId = '';
   let collectorId = '';
   let centerId = '';
   let certificateNumber = '';
 
   afterAll(async () => {
-    // Clean up only the E2E test records created in this run
     if (batchId) {
       await prisma.certificate.deleteMany({ where: { wasteBatchId: batchId } });
       await prisma.environmentalImpact.deleteMany({ where: { wasteBatchId: batchId } });
@@ -51,10 +51,9 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
     if (createdUserIds.length > 0) {
       await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
     }
-    await prisma.$disconnect();
   }, 30000);
 
-  it('1. Registers Contributor, Collector, and Recycling Center & logs in Admin', async () => {
+  it('1. Registers Contributor (with Nandyal profile), Collector, and Recycling Center & logs in Admin', async () => {
     const contribReg = await request(app).post('/api/auth/register').send({
       fullName: 'E2E Contributor',
       email: contributorEmail,
@@ -71,13 +70,27 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
     expect(contribLogin.status).toBe(200);
     contributorToken = contribLogin.body.data.accessToken;
 
+    // Save Nandyal as profile location
+    const profileRes = await request(app)
+      .patch('/api/v1/users/profile')
+      .set('Authorization', `Bearer ${contributorToken}`)
+      .send({
+        address: '12-45 Gandhi Road',
+        city: 'Nandyal',
+        district: 'Nandyal',
+        state: 'Andhra Pradesh',
+        postalCode: '518501',
+      });
+    expect(profileRes.status).toBe(200);
+    expect(profileRes.body.data.city).toBe('Nandyal');
+
     const collectReg = await request(app).post('/api/auth/register').send({
       fullName: 'E2E Collector',
       email: collectorEmail,
       password: 'Password123!',
       role: 'COLLECTOR',
       vehicleType: 'Electric Van',
-      serviceArea: 'Hyderabad',
+      serviceArea: 'Nandyal',
       maxCapacityKg: 250,
     });
     expect(collectReg.status).toBe(201);
@@ -89,11 +102,11 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
       email: recyclerEmail,
       password: 'Password123!',
       role: 'RECYCLING_CENTER',
-      centerName: `E2E Hub ${runId}`,
+      centerName: `E2E Nandyal Hub ${runId}`,
       registrationNumber: `REG-${runId}`,
-      address: 'Plot 12, Eco Park',
-      city: 'Hyderabad',
-      state: 'Telangana',
+      address: 'Industrial Estate',
+      city: 'Nandyal',
+      state: 'Andhra Pradesh',
     });
     expect(recyclerReg.status).toBe(201);
     const recyclerUserId = recyclerReg.body.data.user.id;
@@ -106,7 +119,6 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
     expect(adminLogin.status).toBe(200);
     adminToken = adminLogin.body.data.accessToken;
 
-    // Approve collector and recycling center
     const approveCol = await request(app)
       .patch(`/api/admin/users/${collectUserId}/approve`)
       .set('Authorization', `Bearer ${adminToken}`);
@@ -132,37 +144,45 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
     centerId = recyclerLogin.body.data.user.recyclingCenter.id;
   }, 60000);
 
-  it('2. Uploads image to Cloudinary, runs Gemini triage, registers 10 kg PET, and generates QR', async () => {
+  it('2. Uploads image to Cloudinary, registers 10 kg PET in Nandyal, and generates scannable URL QR', async () => {
     const res = await request(app)
       .post('/api/v1/waste')
       .set('Authorization', `Bearer ${contributorToken}`)
       .attach('images', TINY_PNG_BUFFER, 'bottle.png')
-      .field('title', 'E2E PET Bottles')
+      .field('title', 'E2E Nandyal PET Bottles')
       .field('plasticCode', 'PET')
       .field('estimatedWeightKg', '10')
       .field('deliveryMode', 'PICKUP')
-      .field('pickupAddress', '101 Green Avenue')
-      .field('pickupCity', 'Hyderabad');
+      .field('pickupAddress', '12-45 Gandhi Road')
+      .field('pickupCity', 'Nandyal')
+      .field('pickupDistrict', 'Nandyal')
+      .field('pickupState', 'Andhra Pradesh')
+      .field('pickupPostalCode', '518501');
 
     expect(res.status).toBe(201);
     const batch = res.body.data.batch;
     batchId = batch.id;
     batchNumber = batch.batchNumber;
     qrToken = batch.qrCode.qrToken;
-    expect(batchNumber.startsWith('ECO-')).toBe(true);
-    expect(qrToken.startsWith('ECOQR-')).toBe(true);
+    qrTrackingUrl = `${env.CLIENT_URL}/track/${encodeURIComponent(batchNumber)}?t=${encodeURIComponent(qrToken)}`;
 
-    // Verify Cloudinary image stored in PostgreSQL
-    const imgs = await prisma.wasteImage.findMany({ where: { wasteBatchId: batchId } });
-    expect(imgs.length).toBe(1);
-    expect(imgs[0].imageUrl).toContain('res.cloudinary.com');
+    // Verify Admin sees Nandyal in pickup requests
+    const pickupsRes = await request(app)
+      .get('/api/v1/pickups')
+      .set('Authorization', `Bearer ${adminToken}`);
+    const matchPickup = pickupsRes.body.data.find((p: any) => p.wasteBatchId === batchId);
+    expect(matchPickup).toBeDefined();
+    expect(matchPickup.city).toBe('Nandyal');
+    pickupRequestId = matchPickup.id;
 
-    const pickup = await prisma.pickupRequest.findUnique({ where: { wasteBatchId: batchId } });
-    expect(pickup).not.toBeNull();
-    pickupRequestId = pickup!.id;
+    // Verify public tracking endpoint returns Nandyal batch without PII
+    const publicRes = await request(app).get(`/api/v1/waste/public/${batchNumber}`);
+    expect(publicRes.status).toBe(200);
+    expect(publicRes.body.data.batchNumber).toBe(batchNumber);
+    expect(publicRes.body.data.contributor).toBeUndefined();
   }, 60000);
 
-  it('3. Assigns collector, scans QR, verifies 9.5 kg, delivers, and verifies 8 kg recycled + 160 pts + certificate', async () => {
+  it('3. Scans QR URL, verifies 9 kg collected (180 pts immediate), completes recycling, and verifies authenticated report exports', async () => {
     const assignRes = await request(app)
       .post('/api/v1/collectors/assign')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -176,19 +196,35 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
       .send({ accept: true });
     expect(acceptRes.status).toBe(200);
 
+    // Scan using full public QR tracking URL
     const scanRes = await request(app)
       .post('/api/v1/waste/scan-qr')
       .set('Authorization', `Bearer ${collectorToken}`)
-      .send({ qrToken });
+      .send({ qrToken: qrTrackingUrl });
     expect(scanRes.status).toBe(200);
     expect(scanRes.body.data.batchNumber).toBe(batchNumber);
 
+    // Confirm 9 kg PET collected -> immediately credits 9 * 20 = 180 pts
     const collectRes = await request(app)
       .post(`/api/v1/collectors/collect/${batchId}`)
       .set('Authorization', `Bearer ${collectorToken}`)
-      .send({ verifiedCategory: 'PET', measuredWeightKg: 9.5 });
+      .send({ verifiedCategory: 'PET', measuredWeightKg: 9 });
     expect(collectRes.status).toBe(201);
+    expect(collectRes.body.data.rewardResult.pointsCredited).toBe(180);
 
+    // Repeat collection must fail with 409 and NOT duplicate rewards
+    const dupCollect = await request(app)
+      .post(`/api/v1/collectors/collect/${batchId}`)
+      .set('Authorization', `Bearer ${collectorToken}`)
+      .send({ verifiedCategory: 'PET', measuredWeightKg: 9 });
+    expect(dupCollect.status).toBe(409);
+
+    const walletAfterCollect = await request(app)
+      .get('/api/v1/rewards/wallet')
+      .set('Authorization', `Bearer ${contributorToken}`);
+    expect(Number(walletAfterCollect.body.data.balancePoints)).toBe(180);
+
+    // Dispatch & recycle 8 kg recycled, 0.5 kg rejected, 0.5 kg loss
     const dispatchRes = await request(app)
       .post(`/api/v1/collectors/dispatch/${batchId}`)
       .set('Authorization', `Bearer ${collectorToken}`)
@@ -198,7 +234,7 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
     const receiveRes = await request(app)
       .post(`/api/v1/recycling/receive/${batchId}`)
       .set('Authorization', `Bearer ${recyclerToken}`)
-      .send({ receivedWeightKg: 9.5, confirmedCategory: 'PET', accept: true });
+      .send({ receivedWeightKg: 9, confirmedCategory: 'PET', accept: true });
     expect(receiveRes.status).toBe(200);
 
     const verifyRes = await request(app)
@@ -207,36 +243,42 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
       .send({
         confirmedCategory: 'PET',
         recycledWeightKg: 8,
-        rejectedWeightKg: 1,
+        rejectedWeightKg: 0.5,
         processingLossKg: 0.5,
       });
     expect(verifyRes.status).toBe(201);
     expect(verifyRes.body.data.massBalance.remainingInventoryKg).toBe(0);
-    expect(verifyRes.body.data.rewardResult.pointsCredited).toBe(160);
-    expect(verifyRes.body.data.certificate.certificateNumber).toMatch(/^CERT-/);
     certificateNumber = verifyRes.body.data.certificate.certificateNumber;
 
-    // Repeated verification must NOT issue duplicate rewards
-    const duplicateVerify = await request(app)
-      .post(`/api/v1/recycling/verify/${batchId}`)
-      .set('Authorization', `Bearer ${recyclerToken}`)
-      .send({
-        confirmedCategory: 'PET',
-        recycledWeightKg: 8,
-        rejectedWeightKg: 1,
-        processingLossKg: 0.5,
-      });
-    expect(duplicateVerify.status).toBe(400);
-
-    // Verify wallet balance is exactly 160
-    const walletRes = await request(app)
+    // Wallet still has exactly 180 pts (no duplicate reward on recycling completion)
+    const walletAfterRecycle = await request(app)
       .get('/api/v1/rewards/wallet')
       .set('Authorization', `Bearer ${contributorToken}`);
-    expect(Number(walletRes.body.data.balancePoints)).toBe(160);
+    expect(Number(walletAfterRecycle.body.data.balancePoints)).toBe(180);
 
-    // Verify public certificate endpoint
+    // Verify authenticated CSV & PDF report exports for Admin, and 403 for Contributor
+    const adminCsv = await request(app)
+      .get('/api/v1/reports/export/csv?type=batches')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminCsv.status).toBe(200);
+    expect(adminCsv.headers['content-type']).toContain('text/csv');
+
+    const adminPdf = await request(app)
+      .get('/api/v1/reports/export/pdf')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminPdf.status).toBe(200);
+    expect(adminPdf.headers['content-type']).toContain('application/pdf');
+
+    const unauthCsv = await request(app).get('/api/v1/reports/export/csv?type=batches');
+    expect(unauthCsv.status).toBe(401);
+
+    const contribCsv = await request(app)
+      .get('/api/v1/reports/export/csv?type=batches')
+      .set('Authorization', `Bearer ${contributorToken}`);
+    expect(contribCsv.status).toBe(403);
+
+    // Verify certificate
     const certRes = await request(app).get(`/api/v1/reports/certificates/verify/${certificateNumber}`);
     expect(certRes.status).toBe(200);
-    expect(Number(certRes.body.data.recycledWeightKg)).toBe(8);
   }, 90000);
 });

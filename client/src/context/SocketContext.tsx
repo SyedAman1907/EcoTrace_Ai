@@ -39,7 +39,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     s.on('batch:updated', () => {
       queryClient.invalidateQueries({ queryKey: ['batches'] });
       queryClient.invalidateQueries({ queryKey: ['contributor-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['collector-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['recycler-dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-pickups'] });
+      queryClient.invalidateQueries({ queryKey: ['reward-wallet'] });
     });
 
     s.on('notification:new', () => {

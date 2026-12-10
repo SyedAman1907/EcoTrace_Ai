@@ -35,7 +35,7 @@ export function RecyclingMap({
     if (!containerRef.current) return;
 
     if (!mapRef.current) {
-      mapRef.current = L.map(containerRef.current).setView([17.385, 78.4867], 11);
+      mapRef.current = L.map(containerRef.current).setView([20.5937, 78.9629], 5);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
       }).addTo(mapRef.current);

@@ -5,6 +5,7 @@ import { authenticate, requireRole } from '../../middleware/auth';
 import { uploadImages } from '../../middleware/upload';
 import { storageService } from '../../services/storage.service';
 import { validate } from '../../middleware/validate';
+import { imageUploadLimiter, publicTrackLimiter } from '../../middleware/rateLimiter';
 import { wasteService } from './waste.service';
 import { prisma } from '../../config/prisma';
 import { parsePagination, sendSuccess } from '../../utils/response';
@@ -17,6 +18,7 @@ router.post(
   '/upload-evidence',
   authenticate,
   requireRole('COLLECTOR', 'RECYCLING_CENTER', 'ADMIN'),
+  imageUploadLimiter,
   uploadImages.array('images', 5),
   async (req: Request, res: Response) => {
     const files = (req.files as Express.Multer.File[]) || [];
@@ -29,7 +31,7 @@ router.post(
 );
 
 // Public non-sensitive digital waste passport tracking
-router.get('/public/:identifier', async (req: Request, res: Response) => {
+router.get('/public/:identifier', publicTrackLimiter, async (req: Request, res: Response) => {
   const batch = await wasteService.getPublicTracking(String(req.params.identifier));
   return sendSuccess(res, batch, 'Waste passport retrieved');
 });
@@ -39,6 +41,7 @@ router.post(
   '/',
   authenticate,
   requireRole('CONTRIBUTOR', 'ADMIN'),
+  imageUploadLimiter,
   uploadImages.array('images', 5),
   async (req: Request, res: Response) => {
     const bodySchema = z.object({
@@ -50,6 +53,9 @@ router.post(
       deliveryMode: z.enum(['PICKUP', 'SELF_DELIVERY']).default('PICKUP'),
       pickupAddress: z.string().max(300).optional(),
       pickupCity: z.string().max(100).optional(),
+      pickupDistrict: z.string().max(100).optional(),
+      pickupState: z.string().max(100).optional(),
+      pickupPostalCode: z.string().max(20).optional(),
       pickupLat: z.coerce.number().optional(),
       pickupLng: z.coerce.number().optional(),
       preferredPickupAt: z.string().optional(),
@@ -105,6 +111,7 @@ router.get('/', authenticate, async (req: Request, res: Response) => {
       include: {
         plasticType: { select: { code: true, name: true, resinCode: true } },
         qrCode: { select: { qrToken: true, qrDataUrl: true } },
+        images: { take: 1, select: { imageUrl: true } },
         contributor: { select: { id: true, fullName: true } },
       },
     }),
@@ -130,7 +137,27 @@ router.post(
     }),
   }),
   async (req: Request, res: Response) => {
-    const token = req.body.qrToken.trim();
+    let raw = req.body.qrToken.trim();
+    // Extract token or batchNumber if a full tracking URL or JSON payload was scanned
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      try {
+        const parsedUrl = new URL(raw);
+        const tokenParam = parsedUrl.searchParams.get('t');
+        const pathMatch = parsedUrl.pathname.match(/\/track\/([^/]+)/);
+        raw = tokenParam || (pathMatch ? decodeURIComponent(pathMatch[1]) : raw);
+      } catch {
+        // fallback to raw string
+      }
+    } else if (raw.startsWith('{')) {
+      try {
+        const parsedJson = JSON.parse(raw);
+        raw = parsedJson.token || parsedJson.batchNumber || raw;
+      } catch {
+        // fallback to raw string
+      }
+    }
+
+    const token = raw;
     const qr = await prisma.qRCode.findFirst({
       where: {
         OR: [{ qrToken: token }, { wasteBatch: { batchNumber: token } }],

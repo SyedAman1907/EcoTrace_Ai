@@ -15,6 +15,8 @@ export function RecyclerDashboard() {
   const [rejectedKg, setRejectedKg] = useState('0');
   const [lossKg, setLossKg] = useState('0');
   const [confirmedCat, setConfirmedCat] = useState('PET');
+  const [regenStage, setRegenStage] = useState('CLEANING_WASHING');
+  const [outputMaterial, setOutputMaterial] = useState('PET_FLAKES');
   const [msg, setMsg] = useState('');
 
   const { data: center, isLoading } = useQuery({
@@ -76,16 +78,39 @@ export function RecyclerDashboard() {
         rejectedWeightKg: Number(rejectedKg),
         processingLossKg: Number(lossKg),
       });
-      const pts = res.data.data.rewardResult?.pointsCredited || 0;
       const cert = res.data.data.certificate?.certificateNumber;
       setMsg(
-        `Mass balance verified! ${pts} reward points credited.${cert ? ` Certificate: ${cert}` : ''}`
+        `Mass balance verified and recycling completed!${cert ? ` Certificate: ${cert}` : ''}`
       );
       setActiveBatch(null);
       qc.invalidateQueries({ queryKey: ['recycler-dashboard'] });
     } catch (err: any) {
       setMsg(err.response?.data?.message || 'Verification failed');
     }
+  };
+
+  const recordRegenStage = async () => {
+    if (!activeBatch) return;
+    await api.post(`/regeneration/process/${activeBatch.id}`, { stage: regenStage });
+    setMsg(`Recorded regeneration stage: ${regenStage.replace(/_/g, ' ')}`);
+  };
+
+  const createRegenPassport = async () => {
+    if (!activeBatch || !recycledKg) return;
+    const res = await api.post('/regeneration/output-batch', {
+      inputPlasticCategory: confirmedCat,
+      outputMaterialType: outputMaterial,
+      outputWeightKg: Number(recycledKg),
+      rejectedWeightKg: Number(rejectedKg || 0),
+      processingLossKg: Number(lossKg || 0),
+      inputs: [
+        {
+          wasteBatchId: activeBatch.id,
+          contributedWeightKg: Number(activeBatch.receivedWeightKg || recycledKg),
+        },
+      ],
+    });
+    setMsg(`Recycled Material Passport issued: ${res.data.data.outputBatchNumber}`);
   };
 
   const totalRecycled = (center.inventories || []).reduce(
@@ -191,7 +216,43 @@ export function RecyclerDashboard() {
                   value={lossKg}
                   onChange={(e) => setLossKg(e.target.value)}
                 />
-                <Button type="submit">Verify & Issue Rewards</Button>
+                <Button type="submit">Verify &amp; Issue Certificate</Button>
+              </div>
+              <div className="pt-3 border-t border-border grid sm:grid-cols-4 gap-2 items-center">
+                <select
+                  value={regenStage}
+                  onChange={(e) => setRegenStage(e.target.value)}
+                  className="h-9 rounded-xl border border-input bg-background px-2 text-xs"
+                >
+                  {[
+                    'WASTE_RECEIVED',
+                    'PLASTIC_SEGREGATION',
+                    'CLEANING_WASHING',
+                    'SHREDDING',
+                    'FLAKE_PRODUCTION',
+                    'MELTING_EXTRUSION',
+                    'PELLET_GRANULE_PRODUCTION',
+                    'QUALITY_VERIFICATION',
+                  ].map((s) => (
+                    <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
+                  ))}
+                </select>
+                <Button type="button" size="sm" variant="outline" onClick={recordRegenStage}>
+                  Log Stage
+                </Button>
+                <select
+                  value={outputMaterial}
+                  onChange={(e) => setOutputMaterial(e.target.value)}
+                  className="h-9 rounded-xl border border-input bg-background px-2 text-xs"
+                >
+                  <option value="PET_FLAKES">PET Flakes</option>
+                  <option value="HDPE_GRANULES">HDPE Granules</option>
+                  <option value="PP_PELLETS">PP Pellets</option>
+                  <option value="LDPE_GRANULES">LDPE Granules</option>
+                </select>
+                <Button type="button" size="sm" variant="secondary" onClick={createRegenPassport}>
+                  Issue Regen Passport
+                </Button>
               </div>
             </form>
           )}

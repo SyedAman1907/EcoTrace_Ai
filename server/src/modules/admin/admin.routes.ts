@@ -11,6 +11,8 @@ import { storageService } from '../../services/storage.service';
 import { aiService } from '../classification/ai.service';
 import { emailService } from '../../services/email.service';
 import { getIO } from '../../sockets/socket';
+import { uploadImages } from '../../middleware/upload';
+import { geocodeAddressNominatim } from '../facilities/discovery.service';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 const router = Router();
@@ -110,7 +112,7 @@ router.patch('/users/:id/approve', async (req: Request, res: Response) => {
         message: 'Your EcoTrace AI operational account has been approved. You now have full portal access.',
       },
     });
-  });
+  }, { maxWait: 10000, timeout: 20000 });
 
   await recordAuditLog({
     userId: req.user!.userId,
@@ -166,7 +168,7 @@ router.patch(
           message: `Your registration was declined. Reason: ${req.body.rejectionReason}`,
         },
       });
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
     await recordAuditLog({
       userId: req.user!.userId,
@@ -217,10 +219,58 @@ router.patch('/users/:id/suspend', async (req: Request, res: Response) => {
   return sendSuccess(res, { id: target.id, status: 'SUSPENDED' }, 'Account suspended');
 });
 
-// GET /api/admin/integration-status (or POST /test)
+// POST /api/admin/rewards/adjust — audited reward adjustment
+router.post(
+  '/rewards/adjust',
+  validate({
+    body: z.object({
+      userId: z.string().uuid(),
+      points: z.coerce.number().refine((n) => n !== 0, 'Adjustment points cannot be zero'),
+      reason: z.string().min(5),
+      wasteBatchId: z.string().uuid().optional(),
+    }),
+  }),
+  async (req: Request, res: Response) => {
+    const { userId, points, reason, wasteBatchId } = req.body;
+    const txResult = await prisma.$transaction(async (tx) => {
+      const wallet = await tx.rewardWallet.upsert({
+        where: { userId },
+        update: { balancePoints: { increment: points } },
+        create: { userId, balancePoints: Math.max(0, points) },
+      });
+
+      const rewardTx = await tx.rewardTransaction.create({
+        data: {
+          walletId: wallet.id,
+          wasteBatchId,
+          type: 'ADMIN_ADJUSTMENT',
+          points,
+          idempotencyKey: `ADMIN_ADJ:${userId}:${Date.now()}`,
+          description: `Admin adjustment: ${reason}`,
+        },
+      });
+
+      return { wallet, rewardTx };
+    });
+
+    await recordAuditLog({
+      userId: req.user!.userId,
+      action: 'ADMIN_REWARD_ADJUSTMENT',
+      entityType: 'RewardWallet',
+      entityId: txResult.wallet.id,
+      ipAddress: req.ip,
+      details: { targetUserId: userId, points, reason, wasteBatchId },
+    });
+
+    return sendSuccess(res, txResult, 'Reward adjustment recorded', 201);
+  }
+);
+
+// GET /api/admin/integration-status
 router.get('/integration-status', async (req: Request, res: Response) => {
   const runLiveTest = req.query.test === 'true';
 
+  const dbStart = Date.now();
   let dbConnected = false;
   try {
     await prisma.$queryRaw`SELECT 1`;
@@ -228,28 +278,37 @@ router.get('/integration-status', async (req: Request, res: Response) => {
   } catch {
     dbConnected = false;
   }
+  const dbLatencyMs = Date.now() - dbStart;
 
+  const cloudStart = Date.now();
   let cloudinaryStatus: 'connected' | 'configured' | 'not_configured' =
     storageService.isCloudinaryConfigured() ? 'configured' : 'not_configured';
   if (runLiveTest && storageService.isCloudinaryConfigured()) {
     cloudinaryStatus = (await storageService.pingCloudinary()) ? 'connected' : 'not_configured';
   }
+  const cloudLatencyMs = Date.now() - cloudStart;
 
   const aiStatusInfo = aiService.getStatus();
+  const aiStart = Date.now();
   let geminiStatus: 'connected' | 'configured' | 'not_configured' = aiStatusInfo.geminiConfigured
     ? 'configured'
     : 'not_configured';
+  let geminiErrorCategory = aiStatusInfo.usage.lastErrorCategory;
   if (runLiveTest && aiStatusInfo.geminiConfigured && env.GEMINI_API_KEY) {
     try {
       const genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
       const model = genAI.getGenerativeModel({ model: env.GEMINI_MODEL });
       await model.generateContent('Reply OK');
       geminiStatus = 'connected';
-    } catch {
+      geminiErrorCategory = 'NONE';
+    } catch (e) {
       geminiStatus = 'not_configured';
+      geminiErrorCategory = (e as Error).message.includes('429') ? 'QUOTA_EXCEEDED' : 'SERVICE_UNAVAILABLE';
     }
   }
+  const aiLatencyMs = Date.now() - aiStart;
 
+  const emailStart = Date.now();
   let emailStatus: 'connected' | 'configured' | 'not_configured' = emailService.isConfigured()
     ? 'configured'
     : 'not_configured';
@@ -257,18 +316,64 @@ router.get('/integration-status', async (req: Request, res: Response) => {
     const verify = await emailService.verifyConnection();
     emailStatus = verify.verified ? 'connected' : 'not_configured';
   }
+  const emailLatencyMs = Date.now() - emailStart;
+
+  let geocoderStatus: 'connected' | 'idle' = 'idle';
+  let geocoderLatencyMs = 0;
+  let routerStatus: 'connected' | 'idle' = 'idle';
+  let routerLatencyMs = 0;
+
+  if (runLiveTest) {
+    const geoStart = Date.now();
+    const g = await geocodeAddressNominatim('Nandyal, Andhra Pradesh, India');
+    geocoderLatencyMs = Date.now() - geoStart;
+    geocoderStatus = g ? 'connected' : 'idle';
+
+    const osrmStart = Date.now();
+    try {
+      const osrmRes = await fetch(
+        'https://router.project-osrm.org/route/v1/driving/78.4836,15.4777;78.0425,15.8309?overview=false',
+        { signal: AbortSignal.timeout(5000) }
+      );
+      routerStatus = osrmRes.ok ? 'connected' : 'idle';
+    } catch {
+      routerStatus = 'idle';
+    }
+    routerLatencyMs = Date.now() - osrmStart;
+  }
 
   return sendSuccess(res, {
-    backendApi: { status: 'connected' },
-    postgresql: { status: dbConnected ? 'connected' : 'disconnected' },
-    prismaOrm: { status: dbConnected ? 'connected' : 'disconnected' },
-    cloudinary: { status: cloudinaryStatus },
-    geminiAi: { status: geminiStatus, model: env.GEMINI_MODEL, usage: aiStatusInfo.usage },
+    backendApi: { status: 'connected', latencyMs: 1 },
+    postgresql: { status: dbConnected ? 'connected' : 'disconnected', latencyMs: dbLatencyMs },
+    prismaOrm: { status: dbConnected ? 'connected' : 'disconnected', latencyMs: dbLatencyMs },
+    cloudinary: { status: cloudinaryStatus, latencyMs: runLiveTest ? cloudLatencyMs : null },
+    geminiAi: {
+      status: geminiStatus,
+      model: env.GEMINI_MODEL,
+      errorCategory: geminiErrorCategory,
+      latencyMs: runLiveTest ? aiLatencyMs : aiStatusInfo.usage.lastLatencyMs,
+      usage: aiStatusInfo.usage,
+    },
     authentication: { status: env.JWT_ACCESS_SECRET ? 'configured' : 'not_configured' },
-    emailService: { status: emailStatus },
+    emailService: { status: emailStatus, latencyMs: runLiveTest ? emailLatencyMs : null },
+    geocoding: { status: geocoderStatus, latencyMs: runLiveTest ? geocoderLatencyMs : null },
+    routing: { status: routerStatus, latencyMs: runLiveTest ? routerLatencyMs : null },
     socketIo: { status: getIO() ? 'connected' : 'idle' },
     testedLive: runLiveTest,
   });
 });
+
+// POST /api/admin/integration-status/test-image
+router.post(
+  '/integration-status/test-image',
+  uploadImages.single('image'),
+  async (req: Request, res: Response) => {
+    if (!req.file) {
+      return sendSuccess(res, { error: 'Please upload a test image' }, 'No file', 400);
+    }
+    const result = await aiService.classifyImage(req.file.buffer, req.file.mimetype);
+    return sendSuccess(res, result, 'Gemini test classification completed');
+  }
+);
 
 export default router;

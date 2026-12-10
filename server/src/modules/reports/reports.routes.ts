@@ -3,6 +3,7 @@ import { z } from 'zod';
 import PDFDocument from 'pdfkit';
 import { authenticate, requireRole } from '../../middleware/auth';
 import { validate } from '../../middleware/validate';
+import { reportExportLimiter } from '../../middleware/rateLimiter';
 import { prisma } from '../../config/prisma';
 import { sendSuccess } from '../../utils/response';
 import { NotFoundError } from '../../utils/errors';
@@ -116,6 +117,7 @@ router.get(
   '/export/csv',
   authenticate,
   requireRole('ADMIN', 'RECYCLING_CENTER'),
+  reportExportLimiter,
   async (req: Request, res: Response) => {
     const type = typeof req.query.type === 'string' ? req.query.type : 'batches';
 
@@ -133,6 +135,35 @@ router.get(
             `"${l.createdAt.toISOString()}","${l.user?.email || 'system'}","${l.action}","${l.entityType}","${l.entityId || ''}"`
         )
         .join('\n');
+    } else if (type === 'rewards') {
+      const txs = await prisma.rewardTransaction.findMany({
+        take: 1000,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          wallet: { include: { user: { select: { email: true, fullName: true } } } },
+          wasteBatch: { select: { batchNumber: true } },
+        },
+      });
+      csv = 'Timestamp,User,Email,BatchNumber,Type,Points,Description\n';
+      csv += txs
+        .map(
+          (t) =>
+            `"${t.createdAt.toISOString()}","${t.wallet.user.fullName}","${t.wallet.user.email}","${t.wasteBatch?.batchNumber || ''}","${t.type}",${t.points},"${t.description.replace(/"/g, '""')}"`
+        )
+        .join('\n');
+    } else if (type === 'environmental') {
+      const impacts = await prisma.environmentalImpact.findMany({
+        take: 1000,
+        orderBy: { calculatedAt: 'desc' },
+        include: { wasteBatch: { select: { batchNumber: true } } },
+      });
+      csv = 'CalculatedAt,BatchNumber,RecycledKg,CO2eAvoidedKg,EnergySavedKwh,VirginDisplacedKg,LandfillDivertedKg\n';
+      csv += impacts
+        .map(
+          (i) =>
+            `"${i.calculatedAt.toISOString()}","${i.wasteBatch.batchNumber}",${i.recycledWeightKg},${i.co2eAvoidedKg},${i.energySavedKwh},${i.virginPlasticDisplacedKg},${i.landfillDivertedKg}`
+        )
+        .join('\n');
     } else {
       const batches = await prisma.wasteBatch.findMany({
         where: { deletedAt: null },
@@ -141,11 +172,11 @@ router.get(
         include: { plasticType: { select: { code: true } } },
       });
       csv =
-        'BatchNumber,Status,Category,EstimatedKg,CollectedKg,ReceivedKg,RecycledKg,RejectedKg,LossKg,CreatedAt\n';
+        'BatchNumber,Status,Category,PickupCity,EstimatedKg,CollectedKg,ReceivedKg,RecycledKg,RejectedKg,LossKg,CreatedAt\n';
       csv += batches
         .map(
           (b) =>
-            `"${b.batchNumber}","${b.status}","${b.plasticType?.code || 'OTHER'}",${b.estimatedWeightKg},${b.collectedWeightKg || 0},${b.receivedWeightKg || 0},${b.recycledWeightKg || 0},${b.rejectedWeightKg || 0},${b.processingLossKg || 0},"${b.createdAt.toISOString()}"`
+            `"${b.batchNumber}","${b.status}","${b.plasticType?.code || 'OTHER'}","${b.pickupCity || ''}",${b.estimatedWeightKg},${b.collectedWeightKg || 0},${b.receivedWeightKg || 0},${b.recycledWeightKg || 0},${b.rejectedWeightKg || 0},${b.processingLossKg || 0},"${b.createdAt.toISOString()}"`
         )
         .join('\n');
     }
@@ -153,6 +184,54 @@ router.get(
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', `attachment; filename="ecotrace-${type}-report.csv"`);
     return res.send(csv);
+  }
+);
+
+// Download PDF Sustainability & Operations Summary Report (authenticated)
+router.get(
+  '/export/pdf',
+  authenticate,
+  requireRole('ADMIN', 'RECYCLING_CENTER'),
+  reportExportLimiter,
+  async (_req: Request, res: Response) => {
+    const [batchAgg, impactAgg, totalBatches] = await Promise.all([
+      prisma.wasteBatch.aggregate({
+        where: { deletedAt: null },
+        _sum: { estimatedWeightKg: true, collectedWeightKg: true, recycledWeightKg: true },
+      }),
+      prisma.environmentalImpact.aggregate({
+        _sum: { co2eAvoidedKg: true, energySavedKwh: true, landfillDivertedKg: true },
+      }),
+      prisma.wasteBatch.count({ where: { deletedAt: null } }),
+    ]);
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename="ecotrace-summary-report.pdf"');
+
+    const doc = new PDFDocument({ size: 'A4', margin: 50 });
+    doc.pipe(res);
+
+    doc.fontSize(22).fillColor('#172D23').text('EcoTrace AI — Operations & Sustainability Report');
+    doc.fontSize(10).fillColor('#666666').text(`Generated: ${new Date().toISOString()}`);
+    doc.moveDown(1.5);
+
+    doc.fontSize(13).fillColor('#172D23').text('Platform Totals (Verified PostgreSQL Records)');
+    doc.moveDown(0.5);
+    doc.fontSize(11);
+    doc.text(`Total Registered Batches: ${totalBatches}`);
+    doc.text(`Total Estimated Weight: ${Number(batchAgg._sum.estimatedWeightKg || 0).toFixed(2)} kg`);
+    doc.text(`Total Verified Collected Weight: ${Number(batchAgg._sum.collectedWeightKg || 0).toFixed(2)} kg`);
+    doc.text(`Total Verified Recycled Weight: ${Number(batchAgg._sum.recycledWeightKg || 0).toFixed(2)} kg`);
+    doc.moveDown(1);
+
+    doc.fontSize(13).text('Estimated Environmental Impact');
+    doc.moveDown(0.5);
+    doc.fontSize(11);
+    doc.text(`Estimated CO2e Avoided: ${Number(impactAgg._sum.co2eAvoidedKg || 0).toFixed(2)} kg`);
+    doc.text(`Estimated Energy Saved: ${Number(impactAgg._sum.energySavedKwh || 0).toFixed(2)} kWh`);
+    doc.text(`Estimated Landfill Diverted: ${Number(impactAgg._sum.landfillDivertedKg || 0).toFixed(2)} kg`);
+
+    doc.end();
   }
 );
 

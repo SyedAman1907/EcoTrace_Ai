@@ -111,6 +111,21 @@ const AdminIntegrationsPage = lazy(() =>
     default: m.AdminIntegrationsPage,
   }))
 );
+const AdminFleetAndDirectoryPage = lazy(() =>
+  import('./pages/admin/AdminFleetAndDirectoryPage').then((m) => ({
+    default: m.AdminFleetAndDirectoryPage,
+  }))
+);
+const EcoMapPage = lazy(() =>
+  import('./pages/public/EcoMapPage').then((m) => ({
+    default: m.EcoMapPage,
+  }))
+);
+const PartnershipsPage = lazy(() =>
+  import('./pages/public/PartnershipsPage').then((m) => ({
+    default: m.PartnershipsPage,
+  }))
+);
 const ChatbotWidget = lazy(() =>
   import('./components/shared/ChatbotWidget').then((m) => ({
     default: m.ChatbotWidget,
@@ -180,32 +195,36 @@ function ProtectedRoute({
 }
 
 const CONTRIBUTOR_NAV: NavItem[] = [
-  { label: 'Dashboard', to: '/contributor', icon: LayoutDashboard },
+  { label: 'Overview', to: '/contributor', icon: LayoutDashboard },
   { label: 'Register Waste', to: '/contributor/register-waste', icon: PlusCircle },
-  { label: 'My Waste Batches', to: '/contributor/batches', icon: Package },
-  { label: 'Reward Wallet', to: '/contributor/rewards', icon: Wallet },
-  { label: 'Certificates', to: '/contributor/certificates', icon: Award },
-  { label: 'Centers & Leaderboard', to: '/contributor/explore', icon: MapPin },
-  { label: 'Profile & Settings', to: '/contributor/profile', icon: Settings },
-  { label: 'Help & Support', to: '/contributor/support', icon: HelpCircle },
+  { label: 'My Waste', to: '/contributor/batches', icon: Package },
+  { label: 'Track Pickup', to: '/track', icon: Award },
+  { label: 'EcoMap', to: '/ecomap', icon: MapPin },
+  { label: 'EcoRewards', to: '/contributor/rewards', icon: Wallet },
+  { label: 'Community', to: '/contributor/explore', icon: Award },
+  { label: 'Profile', to: '/contributor/profile', icon: Settings },
+  { label: 'Help', to: '/contributor/support', icon: HelpCircle },
 ];
 
 const COLLECTOR_NAV: NavItem[] = [
-  { label: 'Collector Portal', to: '/collector', icon: Truck },
-  { label: 'Profile & Settings', to: '/collector/profile', icon: Settings },
+  { label: 'Overview', to: '/collector', icon: Truck },
+  { label: 'EcoMap', to: '/ecomap', icon: MapPin },
+  { label: 'Profile', to: '/collector/profile', icon: Settings },
 ];
 
 const RECYCLER_NAV: NavItem[] = [
-  { label: 'Recycling Center', to: '/recycler', icon: Factory },
-  { label: 'Profile & Settings', to: '/recycler/profile', icon: Settings },
+  { label: 'Overview', to: '/recycler', icon: Factory },
+  { label: 'EcoMap', to: '/ecomap', icon: MapPin },
+  { label: 'Profile', to: '/recycler/profile', icon: Settings },
 ];
 
 const ADMIN_NAV: NavItem[] = [
-  { label: 'Admin Control', to: '/admin', icon: ShieldCheck },
-  { label: 'Approval Queue', to: '/admin/approvals', icon: Award },
-  { label: 'Integration Health', to: '/admin/integrations', icon: Factory },
-  { label: 'Centers & Leaderboard', to: '/admin/explore', icon: MapPin },
-  { label: 'Profile & Settings', to: '/admin/profile', icon: Settings },
+  { label: 'Overview', to: '/admin', icon: ShieldCheck },
+  { label: 'Users & Approvals', to: '/admin/approvals', icon: Award },
+  { label: 'Recycling Network', to: '/admin/fleet-directory', icon: Truck },
+  { label: 'System Health', to: '/admin/integrations', icon: Factory },
+  { label: 'EcoMap', to: '/ecomap', icon: MapPin },
+  { label: 'Settings', to: '/admin/profile', icon: Settings },
 ];
 
 export default function App() {
@@ -227,6 +246,8 @@ export default function App() {
                     <Route path="/reset-password" element={<ResetPasswordPage />} />
                     <Route path="/track" element={<PublicTrackPage />} />
                     <Route path="/track/:identifier" element={<PublicTrackPage />} />
+                    <Route path="/ecomap" element={<EcoMapPage />} />
+                    <Route path="/partnerships" element={<PartnershipsPage />} />
                     <Route
                       path="/verify-certificate/:certificateNumber"
                       element={<VerifyCertificatePage />}
@@ -395,6 +416,16 @@ export default function App() {
                         <ProtectedRoute allowedRoles={['ADMIN']}>
                           <DashboardLayout title="Integration Health" navItems={ADMIN_NAV}>
                             <AdminIntegrationsPage />
+                          </DashboardLayout>
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="/admin/fleet-directory"
+                      element={
+                        <ProtectedRoute allowedRoles={['ADMIN']}>
+                          <DashboardLayout title="Fleet & Facility Directory" navItems={ADMIN_NAV}>
+                            <AdminFleetAndDirectoryPage />
                           </DashboardLayout>
                         </ProtectedRoute>
                       }

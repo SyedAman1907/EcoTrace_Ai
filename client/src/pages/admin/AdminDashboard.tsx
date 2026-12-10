@@ -10,13 +10,15 @@ import {
   Truck,
   Users,
 } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, downloadAuthenticatedFile } from '../../services/api';
 import { Button, Card, ConfirmDialog, StatCard } from '../../components/ui/Primitives';
 import { StatusBadge } from '../../components/shared/StatusBadge';
 
 export function AdminDashboard() {
   const qc = useQueryClient();
   const [confirmSuspend, setConfirmSuspend] = useState<{ id: string; name: string } | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [exportError, setExportError] = useState('');
 
   const { data: stats } = useQuery({
     queryKey: ['admin-dashboard'],
@@ -75,6 +77,18 @@ export function AdminDashboard() {
     await api.patch(`/users/${confirmSuspend.id}/status`, { status: 'SUSPENDED' });
     setConfirmSuspend(null);
     qc.invalidateQueries({ queryKey: ['admin-users'] });
+  };
+
+  const handleExport = async (endpoint: string, filename: string) => {
+    setExportError('');
+    setDownloading(filename);
+    try {
+      await downloadAuthenticatedFile(endpoint, filename);
+    } catch (err: any) {
+      setExportError(err.response?.data?.message || 'Failed to download report.');
+    } finally {
+      setDownloading(null);
+    }
   };
 
   const pendingCollectors = approvals?.collectors || [];
@@ -141,26 +155,47 @@ export function AdminDashboard() {
         />
       </div>
 
-      {/* Exports */}
-      <div className="flex flex-wrap gap-2">
-        <a
-          href={`${import.meta.env.VITE_API_URL || '/api/v1'}/reports/export/csv?type=batches`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <Button variant="outline" size="sm">
-            <Download className="w-4 h-4" /> Export Batches CSV
+      {/* Authenticated Exports */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={downloading !== null}
+            onClick={() => handleExport('/reports/export/csv?type=batches', 'ecotrace-batches-report.csv')}
+          >
+            <Download className="w-4 h-4" />
+            {downloading === 'ecotrace-batches-report.csv' ? 'Downloading...' : 'Export Batches CSV'}
           </Button>
-        </a>
-        <a
-          href={`${import.meta.env.VITE_API_URL || '/api/v1'}/reports/export/csv?type=audit`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <Button variant="outline" size="sm">
-            <Download className="w-4 h-4" /> Export Audit Logs CSV
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={downloading !== null}
+            onClick={() => handleExport('/reports/export/csv?type=rewards', 'ecotrace-rewards-report.csv')}
+          >
+            <Download className="w-4 h-4" />
+            {downloading === 'ecotrace-rewards-report.csv' ? 'Downloading...' : 'Export Rewards CSV'}
           </Button>
-        </a>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={downloading !== null}
+            onClick={() => handleExport('/reports/export/csv?type=audit', 'ecotrace-audit-report.csv')}
+          >
+            <Download className="w-4 h-4" />
+            {downloading === 'ecotrace-audit-report.csv' ? 'Downloading...' : 'Export Audit Logs CSV'}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={downloading !== null}
+            onClick={() => handleExport('/reports/export/pdf', 'ecotrace-summary-report.pdf')}
+          >
+            <Download className="w-4 h-4" />
+            {downloading === 'ecotrace-summary-report.pdf' ? 'Downloading...' : 'Export Summary PDF'}
+          </Button>
+        </div>
+        {exportError && <p className="text-xs text-red-600">{exportError}</p>}
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
@@ -176,7 +211,9 @@ export function AdminDashboard() {
                   <span>{p.wasteBatch?.batchNumber} ({p.wasteBatch?.estimatedWeightKg} kg)</span>
                   <StatusBadge status={p.wasteBatch?.status} />
                 </div>
-                <p className="text-muted-foreground">{p.address}</p>
+                <p className="text-muted-foreground">
+                  {[p.address, p.city, p.district, p.state, p.postalCode].filter(Boolean).join(', ')}
+                </p>
                 <select
                   defaultValue=""
                   onChange={(e) => assignPickup(p.id, e.target.value)}

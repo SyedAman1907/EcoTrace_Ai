@@ -17,6 +17,36 @@ router.get('/rules', async (_req: Request, res: Response) => {
   return sendSuccess(res, rules);
 });
 
+// EcoRewards Marketplace (Server-side feature flag: Coming Soon)
+const MARKETPLACE_ENABLED = process.env.FEATURE_ECOREWARDS_MARKETPLACE === 'true';
+
+router.get('/marketplace', (_req: Request, res: Response) => {
+  return sendSuccess(res, {
+    enabled: MARKETPLACE_ENABLED,
+    status: MARKETPLACE_ENABLED ? 'ACTIVE' : 'COMING_SOON',
+    notice: 'EcoRewards Marketplace is coming soon. Points are currently tracked in your wallet.',
+    items: [
+      { id: 'earbuds', title: 'Wireless Earbuds', category: 'Electronics', illustrativePoints: 3500, image: '/images/reward-earbuds.svg' },
+      { id: 'smartwatch', title: 'Eco Fitness Smartwatch', category: 'Wearables', illustrativePoints: 6500, image: '/images/reward-watch.svg' },
+      { id: 'speaker', title: 'Recycled-Shell Bluetooth Speaker', category: 'Audio', illustrativePoints: 4200, image: '/images/reward-speaker.svg' },
+      { id: 'bottle', title: 'Insulated Reusable Steel Bottle', category: 'Sustainable Living', illustrativePoints: 800, image: '/images/reward-bottle.svg' },
+      { id: 'tote', title: 'Recycled PET Canvas Tote Bag', category: 'Sustainable Living', illustrativePoints: 450, image: '/images/reward-bag.svg' },
+      { id: 'voucher', title: 'Sustainable Store Gift Voucher', category: 'Vouchers', illustrativePoints: 1000, image: '/images/reward-voucher.svg' },
+    ],
+  });
+});
+
+router.post('/marketplace/redeem', authenticate, (_req: Request, res: Response) => {
+  if (!MARKETPLACE_ENABLED) {
+    return res.status(503).json({
+      success: false,
+      code: 'FEATURE_DISABLED',
+      message: 'EcoRewards Marketplace is coming soon. No points were deducted.',
+    });
+  }
+  return res.status(501).json({ success: false, message: 'Not yet configured' });
+});
+
 router.patch(
   '/rules/:id',
   authenticate,

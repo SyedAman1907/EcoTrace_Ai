@@ -4,7 +4,6 @@ import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
-import rateLimit from 'express-rate-limit';
 import morgan from 'morgan';
 import path from 'path';
 import swaggerUi from 'swagger-ui-express';
@@ -12,6 +11,8 @@ import { env } from './config/env';
 import { prisma } from './config/prisma';
 import { swaggerSpec } from './config/swagger';
 import { errorHandler } from './middleware/errorHandler';
+import { generalApiLimiter } from './middleware/rateLimiter';
+import { requestContextAndLogger } from './middleware/requestLogger';
 
 // Routes
 import authRoutes from './modules/auth/auth.routes';
@@ -28,12 +29,19 @@ import challengeRoutes from './modules/challenges/challenges.routes';
 import notificationRoutes from './modules/notifications/notifications.routes';
 import reportRoutes from './modules/reports/reports.routes';
 import adminRoutes from './modules/admin/admin.routes';
+import facilityRoutes from './modules/facilities/facilities.routes';
+import fleetRoutes from './modules/fleet/fleet.routes';
+import regenerationRoutes from './modules/regeneration/regeneration.routes';
+import partnershipRoutes from './modules/partnerships/partnerships.routes';
 
 const app = express();
+app.set('trust proxy', 1);
+app.use(requestContextAndLogger);
 
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: env.NODE_ENV === 'production' ? undefined : false,
   })
 );
 
@@ -60,14 +68,8 @@ if (env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
 
-// Rate limiting
-const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-});
-app.use('/api/', apiLimiter);
+// Rate limiting (general authenticated/public API baseline)
+app.use('/api/', generalApiLimiter);
 
 // Static fallback uploads
 app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
@@ -129,8 +131,10 @@ const readyHandler = async (_req: express.Request, res: express.Response) => {
 };
 
 app.get('/health', healthHandler);
+app.get('/health/live', healthHandler);
 app.get('/api/health', healthHandler);
 app.get('/ready', readyHandler);
+app.get('/health/ready', readyHandler);
 app.get('/api/ready', readyHandler);
 
 // Swagger OpenAPI docs
@@ -151,6 +155,10 @@ app.use('/api/v1/analytics', analyticsRoutes);
 app.use('/api/v1/challenges', challengeRoutes);
 app.use('/api/v1/notifications', notificationRoutes);
 app.use('/api/v1/reports', reportRoutes);
+app.use('/api/v1/facilities', facilityRoutes);
+app.use('/api/v1/fleet', fleetRoutes);
+app.use('/api/v1/regeneration', regenerationRoutes);
+app.use('/api/v1/partnerships', partnershipRoutes);
 
 // /api/* aliases for /api/auth/* and /api/admin/*
 app.use('/api/auth', authRoutes);

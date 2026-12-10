@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 140" fill="none">
+  <rect width="200" height="140" rx="16" fill="#F6F8F4"/>
+  <rect x="52" y="40" width="96" height="54" rx="10" fill="#22C55E"/>
+  <rect x="64" y="54" width="44" height="8" rx="4" fill="#ffffff"/>
+  <rect x="64" y="70" width="68" height="6" rx="3" fill="#142D23" fill-opacity="0.35"/>
+  <text x="100" y="124" text-anchor="middle" font-family="Inter,Arial" font-size="11" font-weight="600" fill="#64748B">Eco Store Voucher</text>
+</svg>

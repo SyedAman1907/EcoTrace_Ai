@@ -76,22 +76,36 @@ export function PublicTrackPage() {
                 <StatusBadge status={data.status} />
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2 border-t border-border text-sm">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 pt-2 border-t border-border text-sm">
                 <div>
                   <p className="text-xs text-muted-foreground">Plastic Category</p>
-                  <p className="font-semibold">{data.plasticType?.code || 'Pending'}</p>
+                  <p className="font-semibold">
+                    {data.plasticType?.code || 'Pending'} ({data.plasticType?.name || 'Unclassified'})
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs text-muted-foreground">Estimated Weight</p>
                   <p className="font-semibold">{data.estimatedWeightKg} kg</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Verified Collected</p>
+                  <p className="text-xs text-muted-foreground">Verified Collected Weight</p>
                   <p className="font-semibold">{data.collectedWeightKg ?? '—'} kg</p>
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Verified Recycled</p>
+                  <p className="text-xs text-muted-foreground">Verified Recycled Weight</p>
                   <p className="font-semibold text-[#22C55E]">{data.recycledWeightKg ?? '—'} kg</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Registration Date</p>
+                  <p className="font-semibold">{new Date(data.createdAt).toLocaleDateString()}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Recycling Center</p>
+                  <p className="font-semibold">
+                    {data.recyclingCenter
+                      ? `${data.recyclingCenter.centerName} (${data.recyclingCenter.city})`
+                      : 'Pending assignment'}
+                  </p>
                 </div>
               </div>
             </Card>
