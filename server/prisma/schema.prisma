@@ -1,0 +1,846 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum Role {
+  CONTRIBUTOR
+  COLLECTOR
+  RECYCLING_CENTER
+  ADMIN
+}
+
+enum AccountStatus {
+  PENDING_VERIFICATION
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  SUSPENDED
+  DEACTIVATED
+}
+
+enum WasteBatchStatus {
+  REGISTERED
+  CLASSIFIED
+  PICKUP_REQUESTED
+  COLLECTOR_ASSIGNED
+  PICKUP_SCHEDULED
+  COLLECTED
+  IN_TRANSIT
+  RECEIVED
+  PROCESSING
+  RECYCLED
+  REWARD_CREDITED
+  MANUAL_REVIEW
+  PICKUP_FAILED
+  PARTIALLY_RECYCLED
+  REJECTED
+  CANCELLED
+}
+
+enum DeliveryMode {
+  PICKUP
+  SELF_DELIVERY
+}
+
+enum PickupStatus {
+  REQUESTED
+  ASSIGNED
+  SCHEDULED
+  ACCEPTED
+  REJECTED_BY_COLLECTOR
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum AssignmentStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  COMPLETED
+  CANCELLED
+}
+
+enum FraudSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum FraudAlertStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED_VALID
+  RESOLVED_FRAUD
+  DISMISSED
+}
+
+enum RewardTransactionType {
+  EARNED_RECYCLING
+  BONUS_SEGREGATION
+  BONUS_MILESTONE
+  BONUS_CHALLENGE
+  BONUS_REFERRAL
+  REDEEMED
+  ADMIN_ADJUSTMENT
+}
+
+enum RedemptionStatus {
+  PENDING
+  APPROVED
+  COMPLETED
+  REJECTED
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum OrganizationType {
+  COLLEGE
+  SCHOOL
+  RESIDENTIAL_COMMUNITY
+  CORPORATE
+  MUNICIPAL
+  OTHER
+}
+
+// ==========================================
+// USERS & ORGANIZATIONS
+// ==========================================
+
+model User {
+  id                     String        @id @default(uuid())
+  email                  String        @unique
+  passwordHash           String
+  fullName               String
+  phone                  String?
+  role                   Role          @default(CONTRIBUTOR)
+  status                 AccountStatus @default(PENDING_VERIFICATION)
+  emailVerified          Boolean       @default(false)
+  emailVerifyToken       String?
+  resetPasswordToken     String?
+  resetPasswordExpiresAt DateTime?
+  rejectionReason        String?
+  referralCode           String?       @unique
+  referredById           String?
+  referredBy             User?         @relation("UserReferrals", fields: [referredById], references: [id])
+  referrals              User[]        @relation("UserReferrals")
+  organizationId         String?
+  organization           Organization? @relation(fields: [organizationId], references: [id])
+  department             String?
+  lastLoginAt            DateTime?
+  deletedAt              DateTime?
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  profile                UserProfile?
+  collector              Collector?
+  recyclingCenter        RecyclingCenter?
+  wasteBatches           WasteBatch[]           @relation("ContributorBatches")
+  trackingActions        TrackingHistory[]      @relation("TrackingActor")
+  rewardWallet           RewardWallet?
+  notifications          Notification[]
+  complaints             Complaint[]            @relation("UserComplaints")
+  assignedComplaints     Complaint[]            @relation("AdminComplaints")
+  auditLogs              AuditLog[]
+  refreshTokens          RefreshToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens    PasswordResetToken[]
+  challengeParticipants  ChallengeParticipant[]
+  certificates           Certificate[]
+  reviewedFraudAlerts    FraudAlert[]           @relation("FraudReviewer")
+  aiCorrections          AIPrediction[]         @relation("AICorrectedBy")
+
+  @@index([email])
+  @@index([role, status])
+  @@index([organizationId])
+}
+
+model UserProfile {
+  id             String   @id @default(uuid())
+  userId         String   @unique
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  avatarUrl      String?
+  address        String?
+  city           String?
+  state          String?
+  postalCode     String?
+  latitude       Decimal? @db.Decimal(10, 7)
+  longitude      Decimal? @db.Decimal(10, 7)
+  preferredLang  String   @default("en")
+  cameraConsent  Boolean  @default(false)
+  locationConsent Boolean @default(false)
+  emailNotify    Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model Organization {
+  id          String           @id @default(uuid())
+  name        String
+  type        OrganizationType @default(OTHER)
+  code        String           @unique
+  address     String?
+  city        String?
+  state       String?
+  contactEmail String?
+  isActive    Boolean          @default(true)
+  deletedAt   DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  users       User[]
+  challenges  RecyclingChallenge[]
+
+  @@index([code])
+}
+
+model Collector {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  vehicleType      String
+  vehicleNumber    String?
+  maxCapacityKg    Decimal  @db.Decimal(10, 2)
+  currentLoadKg    Decimal  @default(0) @db.Decimal(10, 2)
+  dailyTargetKg    Decimal  @default(100) @db.Decimal(10, 2)
+  serviceArea      String
+  serviceRadiusKm  Decimal  @default(15) @db.Decimal(6, 2)
+  currentLat       Decimal? @db.Decimal(10, 7)
+  currentLng       Decimal? @db.Decimal(10, 7)
+  isAvailable      Boolean  @default(true)
+  isApproved       Boolean  @default(false)
+  approvedAt       DateTime?
+  approvedById     String?
+  rating           Decimal  @default(5.0) @db.Decimal(3, 2)
+  deletedAt        DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  assignments      CollectorAssignment[]
+  collections      CollectionRecord[]
+  deliveries       DeliveryRecord[]
+
+  @@index([isAvailable, isApproved])
+  @@index([serviceArea])
+}
+
+model RecyclingCenter {
+  id                 String   @id @default(uuid())
+  userId             String   @unique
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  centerName         String
+  registrationNumber String   @unique
+  address            String
+  city               String
+  state              String
+  postalCode         String?
+  latitude           Decimal  @db.Decimal(10, 7)
+  longitude          Decimal  @db.Decimal(10, 7)
+  supportedPlastics  String[] // Array of PlasticType codes e.g. ["PET", "HDPE"]
+  storageCapacityKg  Decimal  @db.Decimal(12, 2)
+  currentStorageKg   Decimal  @default(0) @db.Decimal(12, 2)
+  dailyCapacityKg    Decimal  @db.Decimal(12, 2)
+  isOperational      Boolean  @default(true)
+  isApproved         Boolean  @default(false)
+  approvedAt         DateTime?
+  approvedById       String?
+  deletedAt          DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  assignedBatches    WasteBatch[]         @relation("CenterBatches")
+  deliveries         DeliveryRecord[]
+  recyclingRecords   RecyclingRecord[]
+  inventories        RecyclingInventory[]
+  certificates       Certificate[]
+
+  @@index([city, isOperational, isApproved])
+}
+
+// ==========================================
+// PLASTIC TYPES & WASTE BATCHES
+// ==========================================
+
+model PlasticType {
+  id                  String   @id @default(uuid())
+  resinCode           Int      @unique // 1-7
+  code                String   @unique // PET, HDPE, PVC, LDPE, PP, PS, OTHER
+  name                String
+  description         String
+  examples            String
+  recyclabilityRating String   // HIGH, MEDIUM, LOW
+  preparationTips     String
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  wasteBatches        WasteBatch[]
+  materials           WasteBatchMaterial[]
+  rewardRules         RewardRule[]
+  environmentalFactors EnvironmentalFactor[]
+  inventories         RecyclingInventory[]
+}
+
+model WasteBatch {
+  id                     String           @id @default(uuid())
+  batchNumber            String           @unique // ECO-2026-000001
+  contributorId          String
+  contributor            User             @relation("ContributorBatches", fields: [contributorId], references: [id])
+  plasticTypeId          String?
+  plasticType            PlasticType?     @relation(fields: [plasticTypeId], references: [id])
+  recyclingCenterId      String?
+  recyclingCenter        RecyclingCenter? @relation("CenterBatches", fields: [recyclingCenterId], references: [id])
+  deliveryMode           DeliveryMode     @default(PICKUP)
+  status                 WasteBatchStatus @default(REGISTERED)
+  title                  String?
+  description            String?
+  itemCount              Int?
+  estimatedWeightKg      Decimal          @db.Decimal(10, 3)
+  collectedWeightKg      Decimal?         @db.Decimal(10, 3)
+  receivedWeightKg       Decimal?         @db.Decimal(10, 3)
+  recycledWeightKg       Decimal?         @db.Decimal(10, 3)
+  rejectedWeightKg       Decimal?         @db.Decimal(10, 3)
+  processingLossKg       Decimal?         @db.Decimal(10, 3)
+  remainingInventoryKg   Decimal?         @db.Decimal(10, 3)
+  segregationQuality     String?          // CLEAN, MODERATE, CONTAMINATED
+  isCleanSegregated      Boolean          @default(false)
+  pickupAddress          String?
+  pickupCity             String?
+  pickupLat              Decimal?         @db.Decimal(10, 7)
+  pickupLng              Decimal?         @db.Decimal(10, 7)
+  preferredPickupAt      DateTime?
+  fraudRiskScore         Int              @default(0)
+  requiresManualReview   Boolean          @default(false)
+  rewardCredited         Boolean          @default(false)
+  deletedAt              DateTime?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+
+  materials              WasteBatchMaterial[]
+  images                 WasteImage[]
+  aiPredictions          AIPrediction[]
+  qrCode                 QRCode?
+  pickupRequest          PickupRequest?
+  collectionRecord       CollectionRecord?
+  deliveryRecord         DeliveryRecord?
+  recyclingRecords       RecyclingRecord[]
+  trackingHistory        TrackingHistory[]
+  rewardTransactions     RewardTransaction[]
+  environmentalImpacts   EnvironmentalImpact[]
+  fraudAlerts            FraudAlert[]
+  certificates           Certificate[]
+
+  @@index([batchNumber])
+  @@index([contributorId, status])
+  @@index([status, createdAt])
+  @@index([recyclingCenterId])
+}
+
+model WasteBatchMaterial {
+  id                 String      @id @default(uuid())
+  wasteBatchId       String
+  wasteBatch         WasteBatch  @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  plasticTypeId      String
+  plasticType        PlasticType @relation(fields: [plasticTypeId], references: [id])
+  estimatedWeightKg  Decimal     @db.Decimal(10, 3)
+  receivedWeightKg   Decimal?    @db.Decimal(10, 3)
+  recycledWeightKg   Decimal?    @db.Decimal(10, 3)
+  rejectedWeightKg   Decimal?    @db.Decimal(10, 3)
+  processingLossKg   Decimal?    @db.Decimal(10, 3)
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@unique([wasteBatchId, plasticTypeId])
+}
+
+model WasteImage {
+  id             String     @id @default(uuid())
+  wasteBatchId   String
+  wasteBatch     WasteBatch @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  imageUrl       String
+  publicId       String?    // Cloudinary public ID
+  imageHash      String     // SHA-256 hash for duplicate detection
+  mimeType       String
+  sizeBytes      Int
+  purpose        String     @default("REGISTRATION") // REGISTRATION, COLLECTION, RECYCLING
+  createdAt      DateTime   @default(now())
+
+  @@index([imageHash])
+  @@index([wasteBatchId])
+}
+
+model AIPrediction {
+  id                        String       @id @default(uuid())
+  wasteBatchId              String
+  wasteBatch                WasteBatch   @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  provider                  String       // GEMINI_VISION, TENSORFLOW_JS, MANUAL_FALLBACK
+  modelName                 String
+  predictedCategory         String       // PET, HDPE, PVC, LDPE, PP, PS, OTHER, NON_PLASTIC
+  confidenceScore           Decimal?     @db.Decimal(5, 4) // Nullable when model doesn't supply calibrated confidence
+  alternativeCategories     Json?
+  detectedObjects           Json?
+  contaminationIndicators   Json?
+  mixedMaterialIndicators   Json?
+  imageQualityAssessment    String?      // GOOD, ACCEPTABLE, POOR
+  recyclingRecommendations  String?
+  manualVerificationReq     Boolean      @default(true)
+  isNonPlastic              Boolean      @default(false)
+  isMixedPlastic            Boolean      @default(false)
+  rawResponse               Json?
+  latencyMs                 Int?
+  userConfirmedCategory     String?
+  correctedById             String?
+  correctedBy               User?        @relation("AICorrectedBy", fields: [correctedById], references: [id])
+  correctionNotes           String?
+  createdAt                 DateTime     @default(now())
+
+  @@index([wasteBatchId])
+}
+
+model QRCode {
+  id             String     @id @default(uuid())
+  wasteBatchId   String     @unique
+  wasteBatch     WasteBatch @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  qrToken        String     @unique // Non-guessable cryptographic token
+  qrDataUrl      String     @db.Text // Base64 PNG data URL
+  scanCount      Int        @default(0)
+  lastScannedAt  DateTime?
+  lastScannedBy  String?
+  isRevoked      Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+
+  @@index([qrToken])
+}
+
+// ==========================================
+// COLLECTION & LOGISTICS
+// ==========================================
+
+model PickupRequest {
+  id                String       @id @default(uuid())
+  wasteBatchId      String       @unique
+  wasteBatch        WasteBatch   @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  status            PickupStatus @default(REQUESTED)
+  address           String
+  city              String?
+  latitude          Decimal?     @db.Decimal(10, 7)
+  longitude         Decimal?     @db.Decimal(10, 7)
+  preferredDate     DateTime
+  scheduledDate     DateTime?
+  notes             String?
+  failureReason     String?
+  rescheduleCount   Int          @default(0)
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  assignments       CollectorAssignment[]
+
+  @@index([status, preferredDate])
+}
+
+model CollectorAssignment {
+  id                  String           @id @default(uuid())
+  pickupRequestId     String
+  pickupRequest       PickupRequest    @relation(fields: [pickupRequestId], references: [id], onDelete: Cascade)
+  collectorId         String
+  collector           Collector        @relation(fields: [collectorId], references: [id])
+  status              AssignmentStatus @default(PENDING)
+  recommendationScore Decimal?         @db.Decimal(5, 2)
+  estimatedDistanceKm Decimal?         @db.Decimal(8, 2)
+  isManualOverride    Boolean          @default(false)
+  assignedById        String?
+  respondedAt         DateTime?
+  rejectionReason     String?
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  @@index([collectorId, status])
+  @@index([pickupRequestId])
+}
+
+model CollectionRecord {
+  id                String     @id @default(uuid())
+  wasteBatchId      String     @unique
+  wasteBatch        WasteBatch @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  collectorId       String
+  collector         Collector  @relation(fields: [collectorId], references: [id])
+  verifiedCategory  String
+  measuredWeightKg  Decimal    @db.Decimal(10, 3)
+  evidenceUrls      String[]
+  gpsLat            Decimal?   @db.Decimal(10, 7)
+  gpsLng            Decimal?   @db.Decimal(10, 7)
+  receiptNumber     String     @unique
+  notes             String?
+  offlineSynced     Boolean    @default(false)
+  collectedAt       DateTime   @default(now())
+  createdAt         DateTime   @default(now())
+
+  @@index([collectorId, collectedAt])
+}
+
+model DeliveryRecord {
+  id                String          @id @default(uuid())
+  wasteBatchId      String          @unique
+  wasteBatch        WasteBatch      @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  collectorId       String?
+  collector         Collector?      @relation(fields: [collectorId], references: [id])
+  recyclingCenterId String
+  recyclingCenter   RecyclingCenter @relation(fields: [recyclingCenterId], references: [id])
+  dispatchedAt      DateTime        @default(now())
+  deliveredAt       DateTime?
+  routeDistanceKm   Decimal?        @db.Decimal(8, 2)
+  notes             String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+}
+
+// ==========================================
+// RECYCLING & MASS BALANCE
+// ==========================================
+
+model RecyclingRecord {
+  id                    String          @id @default(uuid())
+  wasteBatchId          String
+  wasteBatch            WasteBatch      @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  recyclingCenterId     String
+  recyclingCenter       RecyclingCenter @relation(fields: [recyclingCenterId], references: [id])
+  confirmedCategory     String
+  receivedWeightKg      Decimal         @db.Decimal(10, 3)
+  recycledWeightKg      Decimal         @db.Decimal(10, 3)
+  rejectedWeightKg      Decimal         @db.Decimal(10, 3)
+  processingLossKg      Decimal         @db.Decimal(10, 3)
+  remainingInventoryKg  Decimal         @db.Decimal(10, 3)
+  contaminationNotes    String?
+  discrepancyFlagged    Boolean         @default(false)
+  discrepancyReason     String?
+  massBalanceVerified   Boolean         @default(false)
+  evidenceUrls          String[]
+  recyclingMethod       String          @default("MECHANICAL")
+  processedById         String
+  completedAt           DateTime        @default(now())
+  createdAt             DateTime        @default(now())
+
+  @@index([wasteBatchId])
+  @@index([recyclingCenterId, completedAt])
+}
+
+model RecyclingInventory {
+  id                String          @id @default(uuid())
+  recyclingCenterId String
+  recyclingCenter   RecyclingCenter @relation(fields: [recyclingCenterId], references: [id], onDelete: Cascade)
+  plasticTypeId     String
+  plasticType       PlasticType     @relation(fields: [plasticTypeId], references: [id])
+  availableWeightKg Decimal         @default(0) @db.Decimal(12, 3)
+  totalReceivedKg   Decimal         @default(0) @db.Decimal(12, 3)
+  totalRecycledKg   Decimal         @default(0) @db.Decimal(12, 3)
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([recyclingCenterId, plasticTypeId])
+}
+
+model TrackingHistory {
+  id             String            @id @default(uuid())
+  wasteBatchId   String
+  wasteBatch     WasteBatch        @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  previousStatus WasteBatchStatus?
+  newStatus      WasteBatchStatus
+  actorId        String
+  actor          User              @relation("TrackingActor", fields: [actorId], references: [id])
+  location       String?
+  remarks        String?
+  evidenceUrls   String[]
+  createdAt      DateTime          @default(now())
+
+  @@index([wasteBatchId, createdAt])
+}
+
+// ==========================================
+// REWARDS SYSTEM
+// ==========================================
+
+model RewardRule {
+  id                   String      @id @default(uuid())
+  plasticTypeId        String      @unique
+  plasticType          PlasticType @relation(fields: [plasticTypeId], references: [id])
+  pointsPerKg          Decimal     @db.Decimal(8, 2)
+  cleanSegregationBonusPct Decimal @default(10) @db.Decimal(5, 2)
+  isActive             Boolean     @default(true)
+  updatedById          String?
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+}
+
+model RewardWallet {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balancePoints   Decimal  @default(0) @db.Decimal(12, 2)
+  lifetimeEarned  Decimal  @default(0) @db.Decimal(12, 2)
+  lifetimeRedeemed Decimal @default(0) @db.Decimal(12, 2)
+  updatedAt       DateTime @updatedAt
+  createdAt       DateTime @default(now())
+
+  transactions    RewardTransaction[]
+  redemptions     RewardRedemption[]
+}
+
+model RewardTransaction {
+  id              String                @id @default(uuid())
+  walletId        String
+  wallet          RewardWallet          @relation(fields: [walletId], references: [id])
+  wasteBatchId    String?
+  wasteBatch      WasteBatch?           @relation(fields: [wasteBatchId], references: [id])
+  type            RewardTransactionType
+  points          Decimal               @db.Decimal(12, 2)
+  idempotencyKey  String                @unique
+  description     String
+  metadata        Json?
+  createdAt       DateTime              @default(now())
+
+  @@index([walletId, createdAt])
+  @@index([wasteBatchId])
+}
+
+model RewardRedemption {
+  id             String           @id @default(uuid())
+  walletId       String
+  wallet         RewardWallet     @relation(fields: [walletId], references: [id])
+  pointsSpent    Decimal          @db.Decimal(12, 2)
+  rewardTitle    String
+  couponCode     String?          @unique
+  status         RedemptionStatus @default(PENDING)
+  processedById  String?
+  processedAt    DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+}
+
+// ==========================================
+// ENVIRONMENTAL IMPACT & FRAUD
+// ==========================================
+
+model EnvironmentalFactor {
+  id              String      @id @default(uuid())
+  plasticTypeId   String
+  plasticType     PlasticType @relation(fields: [plasticTypeId], references: [id])
+  recyclingMethod String      @default("MECHANICAL")
+  metricType      String      // CO2E_AVOIDED_KG, ENERGY_SAVED_KWH, VIRGIN_PLASTIC_DISPLACED_KG, LANDFILL_DIVERTED_KG
+  factorValue     Decimal     @db.Decimal(10, 4)
+  unit            String
+  sourceReference String
+  effectiveDate   DateTime    @default(now())
+  isActive        Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([plasticTypeId, recyclingMethod, metricType])
+}
+
+model EnvironmentalImpact {
+  id                       String     @id @default(uuid())
+  wasteBatchId             String
+  wasteBatch               WasteBatch @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  recycledWeightKg         Decimal    @db.Decimal(10, 3)
+  co2eAvoidedKg            Decimal    @db.Decimal(12, 4)
+  energySavedKwh           Decimal    @db.Decimal(12, 4)
+  virginPlasticDisplacedKg Decimal    @db.Decimal(12, 4)
+  landfillDivertedKg       Decimal    @db.Decimal(12, 4)
+  factorSnapshot           Json
+  calculatedAt             DateTime   @default(now())
+
+  @@index([wasteBatchId])
+}
+
+model FraudAlert {
+  id                String           @id @default(uuid())
+  wasteBatchId      String?
+  wasteBatch        WasteBatch?      @relation(fields: [wasteBatchId], references: [id], onDelete: Cascade)
+  userId            String?
+  riskScore         Int              // 0 - 100
+  severity          FraudSeverity
+  status            FraudAlertStatus @default(OPEN)
+  anomalies         Json
+  explanation       String
+  recommendedAction String
+  aiExplanation     String?
+  reviewedById      String?
+  reviewedBy        User?            @relation("FraudReviewer", fields: [reviewedById], references: [id])
+  reviewNotes       String?
+  reviewedAt        DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([status, severity])
+  @@index([wasteBatchId])
+}
+
+// ==========================================
+// CHALLENGES, CERTIFICATES, NOTIFICATIONS
+// ==========================================
+
+model RecyclingChallenge {
+  id               String        @id @default(uuid())
+  title            String
+  description      String
+  organizationId   String?
+  organization     Organization? @relation(fields: [organizationId], references: [id])
+  startDate        DateTime
+  endDate          DateTime
+  targetWeightKg   Decimal       @db.Decimal(12, 2)
+  bonusPoints      Decimal       @default(0) @db.Decimal(10, 2)
+  badgeName        String?
+  isActive         Boolean       @default(true)
+  deletedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  participants     ChallengeParticipant[]
+
+  @@index([isActive, startDate, endDate])
+}
+
+model ChallengeParticipant {
+  id                 String             @id @default(uuid())
+  challengeId        String
+  challenge          RecyclingChallenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User               @relation(fields: [userId], references: [id])
+  verifiedWeightKg   Decimal            @default(0) @db.Decimal(12, 3)
+  rewardClaimed      Boolean            @default(false)
+  joinedAt           DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@unique([challengeId, userId])
+}
+
+model Certificate {
+  id                String          @id @default(uuid())
+  certificateNumber String          @unique // CERT-2026-000001
+  verificationToken String          @unique
+  wasteBatchId      String
+  wasteBatch        WasteBatch      @relation(fields: [wasteBatchId], references: [id])
+  contributorId     String
+  contributor       User            @relation(fields: [contributorId], references: [id])
+  recyclingCenterId String
+  recyclingCenter   RecyclingCenter @relation(fields: [recyclingCenterId], references: [id])
+  plasticCategory   String
+  recycledWeightKg  Decimal         @db.Decimal(10, 3)
+  issuedAt          DateTime        @default(now())
+
+  @@index([certificateNumber])
+  @@index([verificationToken])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead, createdAt])
+}
+
+model Complaint {
+  id           String          @id @default(uuid())
+  userId       String
+  user         User            @relation("UserComplaints", fields: [userId], references: [id])
+  assignedToId String?
+  assignedTo   User?           @relation("AdminComplaints", fields: [assignedToId], references: [id])
+  subject      String
+  category     String
+  description  String
+  status       ComplaintStatus @default(OPEN)
+  resolution   String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  @@index([status, userId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id])
+  action     String
+  entityType String
+  entityId   String?
+  ipAddress  String?
+  userAgent  String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId, createdAt])
+}
+
+model RefreshToken {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  replacedBy String?
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model SystemSetting {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  value       Json
+  description String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}

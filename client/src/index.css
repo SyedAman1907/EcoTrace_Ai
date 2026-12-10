@@ -1,0 +1,55 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 84 24% 96%; /* #F5F7F2 Pearl White */
+    --foreground: 153 33% 13%; /* #172D23 Forest Green */
+    --card: 0 0% 100%;
+    --card-foreground: 153 33% 13%;
+    --primary: 142 71% 45%; /* #22C55E Eco Green */
+    --primary-foreground: 0 0% 100%;
+    --secondary: 153 33% 13%; /* #172D23 Forest Green */
+    --secondary-foreground: 84 24% 96%;
+    --muted: 90 14% 90%;
+    --muted-foreground: 153 15% 40%;
+    --accent: 142 71% 45%;
+    --accent-foreground: 0 0% 100%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 150 12% 84%;
+    --input: 150 12% 84%;
+    --ring: 142 71% 45%;
+    --radius: 0.75rem;
+  }
+
+  .dark {
+    --background: 150 20% 8%; /* #101814 Dark Forest */
+    --foreground: 138 26% 92%; /* #E6F0E9 Soft Mint */
+    --card: 150 20% 11%;
+    --card-foreground: 138 26% 92%;
+    --primary: 84 81% 56%; /* #A3E635 Lime Green */
+    --primary-foreground: 150 20% 8%;
+    --secondary: 138 26% 92%;
+    --secondary-foreground: 150 20% 8%;
+    --muted: 150 16% 16%;
+    --muted-foreground: 138 14% 65%;
+    --accent: 84 81% 56%;
+    --accent-foreground: 150 20% 8%;
+    --destructive: 0 62% 50%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 150 14% 20%;
+    --input: 150 14% 20%;
+    --ring: 84 81% 56%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+}
