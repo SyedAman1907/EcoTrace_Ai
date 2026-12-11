@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { SocketProvider } from './context/SocketContext';
 import { Role } from './types';
@@ -180,6 +181,38 @@ class ErrorBoundary extends React.Component<
   }
 }
 
+class SectionErrorBoundary extends React.Component<
+  { children: React.ReactNode; silent?: boolean },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; silent?: boolean }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) {
+      if (this.props.silent) return null;
+      return (
+        <div className="min-h-[40vh] flex items-center justify-center p-6 text-center">
+          <div className="space-y-3 max-w-md rounded-2xl border border-border bg-card p-6">
+            <h2 className="text-base font-bold">This section encountered an error</h2>
+            <button
+              onClick={() => this.setState({ hasError: false })}
+              className="px-4 py-2 rounded-xl bg-[#22C55E] text-white text-sm font-semibold"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 function ProtectedRoute({
   allowedRoles,
   children,
@@ -233,10 +266,12 @@ export default function App() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <AuthProvider>
-            <SocketProvider>
-              <BrowserRouter>
-                <Suspense fallback={<PageLoader />}>
-                  <Routes>
+            <LanguageProvider>
+              <SocketProvider>
+                <BrowserRouter>
+                  <SectionErrorBoundary>
+                    <Suspense fallback={<PageLoader />}>
+                      <Routes>
                     {/* Public Routes */}
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/login" element={<LoginPage />} />
@@ -453,10 +488,16 @@ export default function App() {
 
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
-                  <ChatbotWidget />
-                </Suspense>
-              </BrowserRouter>
-            </SocketProvider>
+                    </Suspense>
+                  </SectionErrorBoundary>
+                  <SectionErrorBoundary silent>
+                    <Suspense fallback={null}>
+                      <ChatbotWidget />
+                    </Suspense>
+                  </SectionErrorBoundary>
+                </BrowserRouter>
+              </SocketProvider>
+            </LanguageProvider>
           </AuthProvider>
         </ThemeProvider>
       </QueryClientProvider>

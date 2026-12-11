@@ -529,22 +529,115 @@ class AIClassificationService {
     return this.buildManualFallback(lastErrorCategory, lastErr.message, Date.now() - start);
   }
 
+  private readonly RESIN_GUIDE: Record<number, Record<'en' | 'te' | 'hi', string>> = {
+  1: {
+    en: 'Resin Code 1 — PET (Polyethylene Terephthalate): Commonly used for water and beverage bottles. Highly recyclable (20 pts/kg). Rinse, empty, and flatten before collection.',
+    te: 'రెసిన్ కోడ్ 1 — PET (పాలిఎథిలీన్ టెరెఫ్తాలేట్): నీటి సీసాలు మరియు పానీయ బాటిళ్లలో ఉపయోగిస్తారు. సులభంగా రీసైకిల్ అవుతుంది (20 పాయింట్లు/కిలో). కడిగి, ఆరబెట్టి ఇవ్వండి.',
+    hi: 'रेज़िन कोड 1 — PET (पॉलीइथिलीन टेरेफ्थालेट): पानी और पेय की बोतलों में उपयोग होता है। यह आसानी से रीसायकल होता है (20 अंक/किग्रा)। धोकर और सुखाकर दें।',
+  },
+  2: {
+    en: 'Resin Code 2 — HDPE (High-Density Polyethylene): Used for milk jugs, shampoo, and detergent bottles. High recyclability (25 pts/kg). Rinse and keep caps separate if different polymer.',
+    te: 'రెసిన్ కోడ్ 2 — HDPE (హై-డెన్సిటీ పాలిఎథిలీన్): పాల డబ్బాలు, షాంపూ మరియు డిటర్జెంట్ బాటిళ్లలో ఉపయోగిస్తారు. అధిక రీసైకిల్ విలువ (25 పాయింట్లు/కిలో).',
+    hi: 'रेज़िन कोड 2 — HDPE (हाई-डेंसिटी पॉलीइथिलीन): दूध के डिब्बे, शैम्पू और डिटर्जेंट की बोतलों में उपयोग होता है। उच्च रीसाइक्लिंग मूल्य (25 अंक/किग्रा)।',
+  },
+  3: {
+    en: 'Resin Code 3 — PVC (Polyvinyl Chloride): Used in pipes, cable insulation, and blister packs. Limited recycling (10 pts/kg). Keep strictly separate from PET and HDPE.',
+    te: 'రెసిన్ కోడ్ 3 — PVC (పాలివినైల్ క్లోరైడ్): పైపులు మరియు కేబుల్ ఇన్సులేషన్‌లో ఉపయోగిస్తారు (10 పాయింట్లు/కిలో). PET మరియు HDPE నుండి విడిగా ఉంచండి.',
+    hi: 'रेज़िन कोड 3 — PVC (पॉलीविनाइल क्लोराइड): पाइप और केबल इंसुलेशन में उपयोग होता है (10 अंक/किग्रा)। इसे PET और HDPE से अलग रखें।',
+  },
+  4: {
+    en: 'Resin Code 4 — LDPE (Low-Density Polyethylene): Used for carry bags, shrink wraps, and squeezable films. Recyclable at specialized film centers (15 pts/kg). Keep clean, dry, and free of food residue.',
+    te: 'రెసిన్ కోడ్ 4 — LDPE (లో-డెన్సిటీ పాలిఎథిలీన్): ప్లాస్టిక్ సంచులు, ర్యాప్‌లు మరియు ఫిల్మ్‌లలో ఉపయోగిస్తారు. ప్రత్యేక రీసైక్లింగ్ కేంద్రాలలో రీసైకిల్ అవుతుంది (15 పాయింట్లు/కిలో). శుభ్రంగా, పొడిగా ఉంచండి.',
+    hi: 'रेज़िन कोड 4 — LDPE (लो-डेंसिटी पॉलीइथिलीन): प्लास्टिक बैग, रैप और फिल्म में उपयोग होता है। विशेष केंद्रों पर रीसायकल होता है (15 अंक/किग्रा)। साफ और सूखा रखें।',
+  },
+  5: {
+    en: 'Resin Code 5 — PP (Polypropylene): Used for food tubs, yogurt cups, and bottle caps. Widely recycled (20 pts/kg). Wash off oil or food stains before pickup.',
+    te: 'రెసిన్ కోడ్ 5 — PP (పాలిప్రొపైలీన్): ఆహార డబ్బాలు, పెరుగు కప్పులు మరియు బాటిల్ మూతలలో ఉపయోగిస్తారు (20 పాయింట్లు/కిలో). నూనె, ఆహార అవశేషాలను కడిగి ఇవ్వండి.',
+    hi: 'रेज़िन कोड 5 — PP (पॉलीप्रोपाइलीन): फूड कंटेनर, दही कप और बोतल के ढक्कन में उपयोग होता है (20 अंक/किग्रा)। तेल या भोजन के दाग धोकर दें।',
+  },
+  6: {
+    en: 'Resin Code 6 — PS (Polystyrene): Used for foam cups, takeaway boxes, and packaging foam (10 pts/kg). Keep dry and unbroken where possible; check EcoMap for accepting centers.',
+    te: 'రెసిన్ కోడ్ 6 — PS (పాలిస్టైరీన్): ఫోమ్ కప్పులు, పార్శిల్ బాక్సులు మరియు ప్యాకేజింగ్ ఫోమ్‌లో ఉంటుంది (10 పాయింట్లు/కిలో). పొడిగా ఉంచి EcoMap లో స్వీకరించే కేంద్రాలను చూడండి.',
+    hi: 'रेज़िन कोड 6 — PS (पॉलीस्टायरीन): फोम कप, टेकअवे बॉक्स और पैकेजिंग फोम में उपयोग होता है (10 अंक/किग्रा)। सूखा रखें और EcoMap पर स्वीकार करने वाले केंद्र देखें।',
+  },
+  7: {
+    en: 'Resin Code 7 — OTHER (Mixed / Multi-layer Plastics): Includes polycarbonate, nylon, and multi-layer sachets (10 pts/kg). Physical inspection at a Material Recovery Facility is required.',
+    te: 'రెసిన్ కోడ్ 7 — OTHER (ఇతర / మిశ్రమ ప్లాస్టిక్‌లు): మల్టీ-లేయర్ ప్యాకెట్లు మరియు పాలీకార్బోనేట్ వస్తువులు (10 పాయింట్లు/కిలో). కేంద్రంలో భౌతిక పరిశీలన అవసరం.',
+    hi: 'रेज़िन कोड 7 — OTHER (अन्य / मिश्रित प्लास्टिक): मल्टी-लेयर पैकेट और पॉलीकार्बोनेट शामिल हैं (10 अंक/किग्रा)। रीसाइक्लिंग केंद्र पर भौतिक जांच आवश्यक है।',
+  },
+  };
+
+  private matchResinCodeQuery(rawMessage: string): number | null {
+  const norm = rawMessage.trim().toLowerCase().replace(/\s+/g, ' ');
+  const directNum = norm.match(/^(?:code|resin|కోడ్|రెసిన్|कोड|रेज़िन)?\s*#?\s*([1-7])$/);
+  if (directNum) return Number(directNum[1]);
+
+  if (/\b(code|resin)\s*1\b/.test(norm) || /\bpet\b/.test(norm)) return 1;
+  if (/\b(code|resin)\s*2\b/.test(norm) || /\bhdpe\b/.test(norm)) return 2;
+  if (/\b(code|resin)\s*3\b/.test(norm) || /\bpvc\b/.test(norm)) return 3;
+  if (/\b(code|resin)\s*4\b/.test(norm) || /\bldpe\b/.test(norm) || norm.includes('ఎల్డిపిఇ') || norm.includes('एलडीपीई')) return 4;
+  if (/\b(code|resin)\s*5\b/.test(norm) || /\bpp\b/.test(norm) || norm.includes('polypropylene')) return 5;
+  if (/\b(code|resin)\s*6\b/.test(norm) || /\bps\b/.test(norm) || norm.includes('polystyrene')) return 6;
+  if (/\b(code|resin)\s*7\b/.test(norm)) return 7;
+  return null;
+}
+
+  private isPersonalizedQuery(rawMessage: string): boolean {
+  const norm = rawMessage.trim().toLowerCase();
+  return /\b(my batch|my batches|my reward|my rewards|my points|wallet|my pickup|my pickups|my vehicle|track my)\b/.test(
+    norm
+  ) || norm.includes('నా బ్యాచ్') || norm.includes('నా రివార్డ్') || norm.includes('मेरा बैच') || norm.includes('मेरे अंक');
+}
+
   public async chatAssistant(params: {
     message: string;
     language: 'en' | 'te' | 'hi';
-    userId: string;
-  }): Promise<{ reply: string; language: string; provider: string }> {
+    userId?: string;
+  }): Promise<{ reply: string; language: string; provider: string; requiresAuth?: boolean }> {
+    const lang: 'en' | 'te' | 'hi' = ['en', 'te', 'hi'].includes(params.language)
+      ? params.language
+      : 'en';
+
+    // 1. Direct resin code (1-7) recognition without unnecessary Gemini or auth calls
+    const resinCode = this.matchResinCodeQuery(params.message);
+    if (resinCode !== null && this.RESIN_GUIDE[resinCode]) {
+      return {
+        reply: this.RESIN_GUIDE[resinCode][lang],
+        language: lang,
+        provider: 'RESIN_KNOWLEDGE_BASE',
+      };
+    }
+
+    // 2. Personalized account queries require authentication
+    if (this.isPersonalizedQuery(params.message) && !params.userId) {
+      const authPrompts: Record<'en' | 'te' | 'hi', string> = {
+        en: 'Please sign in to view your personal waste batches, pickup status, and EcoRewards wallet balance.',
+        te: 'మీ వ్యక్తిగత వేస్ట్ బ్యాచ్‌లు, పికప్ స్థితి మరియు EcoRewards వాలెట్ బ్యాలెన్స్ చూడటానికి దయచేసి సైన్ ఇన్ చేయండి.',
+        hi: 'अपने व्यक्तिगत वेस्ट बैच, पिकअप स्थिति और EcoRewards वॉलेट बैलेंस देखने के लिए कृपया साइन इन करें।',
+      };
+      return {
+        reply: authPrompts[lang],
+        language: lang,
+        provider: 'AUTH_REQUIRED',
+        requiresAuth: true,
+      };
+    }
+
     const [recentBatches, wallet, centers] = await Promise.all([
-      prisma.wasteBatch.findMany({
-        where: { contributorId: params.userId, deletedAt: null },
-        take: 3,
-        orderBy: { createdAt: 'desc' },
-        select: { batchNumber: true, status: true, estimatedWeightKg: true },
-      }),
-      prisma.rewardWallet.findUnique({
-        where: { userId: params.userId },
-        select: { balancePoints: true },
-      }),
+      params.userId
+        ? prisma.wasteBatch.findMany({
+            where: { contributorId: params.userId, deletedAt: null },
+            take: 3,
+            orderBy: { createdAt: 'desc' },
+            select: { batchNumber: true, status: true, estimatedWeightKg: true },
+          })
+        : Promise.resolve([]),
+      params.userId
+        ? prisma.rewardWallet.findUnique({
+            where: { userId: params.userId },
+            select: { balancePoints: true },
+          })
+        : Promise.resolve(null),
       prisma.recyclingCenter.findMany({
         where: { isApproved: true, isOperational: true, deletedAt: null },
         take: 5,
@@ -553,41 +646,53 @@ class AIClassificationService {
     ]);
 
     const langLabel =
-      params.language === 'te' ? 'Telugu' : params.language === 'hi' ? 'Hindi' : 'English';
+      lang === 'te' ? 'Telugu (తెలుగు script)' : lang === 'hi' ? 'Hindi (हिंदी Devanagari script)' : 'English';
 
     if (this.genAI) {
       try {
         const model = this.genAI.getGenerativeModel({ model: env.GEMINI_MODEL });
-        const contextPrompt = `You are EcoTrace AI Assistant. Respond in ${langLabel}.
-Help the user with plastic resin codes (1-7), segregation, rewards, tracking, and recycling centers.
+        const contextPrompt = `You are EcoTrace AI Assistant.
+STRICT REQUIREMENT: Respond ONLY in ${langLabel}. Do NOT reply in English if Telugu or Hindi is requested.
+Help the user with plastic resin codes (1-7), electronic waste, segregation, rewards, tracking, and recycling centers.
 Never invent data or reveal private info of other users.
-User's authorized context:
-- Reward Balance: ${wallet?.balancePoints ?? 0} points
-- Recent Batches: ${JSON.stringify(recentBatches)}
+${
+  params.userId
+    ? `Authenticated user context:\n- Reward Balance: ${wallet?.balancePoints ?? 0} points\n- Recent Batches: ${JSON.stringify(recentBatches)}`
+    : 'User is browsing publicly (not signed in). Answer general questions helpfully.'
+}
 - Active Recycling Centers: ${JSON.stringify(centers)}
 
 User question: ${params.message}`;
 
         const res = await model.generateContent(contextPrompt);
-        return {
-          reply: res.response.text(),
-          language: params.language,
-          provider: 'GEMINI_VISION',
-        };
+        const text = res.response.text()?.trim();
+        if (text) {
+          return {
+            reply: text,
+            language: lang,
+            provider: 'GEMINI_VISION',
+          };
+        }
       } catch {
         // Fall through to deterministic multilingual guide
       }
     }
 
     const fallbackReplies: Record<'en' | 'te' | 'hi', string> = {
-      en: `EcoTrace AI Assistant: You currently have ${wallet?.balancePoints ?? 0} reward points and ${recentBatches.length} recent batch(es). For best recycling results, rinse plastics, check resin codes (1 PET, 2 HDPE, 5 PP are widely recycled), and keep PVC (3) separate.`,
-      te: `EcoTrace AI సహాయకుడు: మీ వద్ద ప్రస్తుతం ${wallet?.balancePoints ?? 0} రివార్డ్ పాయింట్లు ఉన్నాయి. ప్లాస్టిక్‌ను కడిగి, ఆరబెట్టి, రెసిన్ కోడ్ (1 PET, 2 HDPE, 5 PP) ప్రకారం వేరు చేయండి.`,
-      hi: `EcoTrace AI सहायक: आपके खाते में वर्तमान में ${wallet?.balancePoints ?? 0} रिवॉर्ड पॉइंट्स हैं। कृपया प्लास्टिक को धोकर सुखाएं और रेज़िन कोड (1 PET, 2 HDPE, 5 PP) के अनुसार अलग करें।`,
+      en: params.userId
+        ? `EcoTrace AI Assistant: You currently have ${wallet?.balancePoints ?? 0} reward points and ${recentBatches.length} recent batch(es). Ask about resin codes 1-7 (PET, HDPE, PVC, LDPE, PP, PS, OTHER) or e-waste segregation.`
+        : 'EcoTrace AI Assistant: Ask me about plastic resin codes 1-7 (e.g., "Code 4" or "LDPE"), e-waste handling, EcoMap recycling centers, or how EcoRewards works.',
+      te: params.userId
+        ? `EcoTrace AI సహాయకుడు: మీ వద్ద ప్రస్తుతం ${wallet?.balancePoints ?? 0} రివార్డ్ పాయింట్లు మరియు ${recentBatches.length} బ్యాచ్‌లు ఉన్నాయి. రెసిన్ కోడ్‌లు 1-7 లేదా ఇ-వేస్ట్ గురించి అడగండి.`
+        : 'EcoTrace AI సహాయకుడు: ప్లాస్టిక్ రెసిన్ కోడ్‌లు 1-7 (ఉదా: "కోడ్ 4" లేదా "LDPE"), ఇ-వేస్ట్ నిర్వహణ, మరియు EcoMap రీసైక్లింగ్ కేంద్రాల గురించి అడగండి.',
+      hi: params.userId
+        ? `EcoTrace AI सहायक: आपके खाते में ${wallet?.balancePoints ?? 0} रिवॉर्ड पॉइंट्स और ${recentBatches.length} हालिया बैच हैं। आप रेज़िन कोड 1-7 या ई-वेस्ट के बारे में पूछ सकते हैं।`
+        : 'EcoTrace AI सहायक: मुझसे प्लास्टिक रेज़िन कोड 1-7 (जैसे "कोड 4" या "LDPE"), ई-वेस्ट हैंडलिंग और EcoMap रीसाइक्लिंग केंद्रों के बारे में पूछें।',
     };
 
     return {
-      reply: fallbackReplies[params.language],
-      language: params.language,
+      reply: fallbackReplies[lang],
+      language: lang,
       provider: 'DETERMINISTIC_GUIDE',
     };
   }

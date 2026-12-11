@@ -61,6 +61,37 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   }
 }
 
+export async function optionalAuthenticate(req: Request, _res: Response, next: NextFunction) {
+  try {
+    const authHeader = req.headers.authorization;
+    const token =
+      authHeader && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7)
+        : (req.cookies?.accessToken as string | undefined);
+
+    if (!token) {
+      return next();
+    }
+
+    const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as AuthPayload;
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, role: true, email: true, status: true, deletedAt: true },
+    });
+
+    if (user && !user.deletedAt && user.status !== 'SUSPENDED' && user.status !== 'DEACTIVATED') {
+      req.user = {
+        userId: user.id,
+        role: user.role,
+        email: user.email,
+      };
+    }
+  } catch {
+    // Public fallback: continue unauthenticated if token is invalid/expired
+  }
+  return next();
+}
+
 export function requireRole(...allowedRoles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) {

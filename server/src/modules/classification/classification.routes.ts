@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { authenticate, requireRole } from '../../middleware/auth';
+import { authenticate, optionalAuthenticate, requireRole } from '../../middleware/auth';
 import { uploadImages } from '../../middleware/upload';
 import { validate } from '../../middleware/validate';
 import { aiClassifyLimiter, chatbotLimiter } from '../../middleware/rateLimiter';
@@ -39,7 +39,7 @@ router.post(
 
 router.post(
   '/assistant',
-  authenticate,
+  optionalAuthenticate,
   chatbotLimiter,
   validate({
     body: z.object({
@@ -51,7 +51,7 @@ router.post(
     const result = await aiService.chatAssistant({
       message: req.body.message,
       language: req.body.language,
-      userId: req.user!.userId,
+      userId: req.user?.userId,
     });
     return sendSuccess(res, result);
   }

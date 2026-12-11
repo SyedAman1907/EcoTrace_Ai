@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '../context/AuthContext';
+import { AppLanguage, useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import { useSocket } from '../context/SocketContext';
 import { api } from '../services/api';
@@ -34,6 +35,7 @@ export function DashboardLayout({
   children: React.ReactNode;
 }) {
   const { user, logout } = useAuth();
+  const { lang, setLang } = useLanguage();
   const { theme, toggleTheme } = useTheme();
   const { connected } = useSocket();
   const location = useLocation();
@@ -191,6 +193,16 @@ export function DashboardLayout({
           </div>
 
           <div className="flex items-center gap-2 relative">
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value as AppLanguage)}
+              aria-label="Select language"
+              className="h-9 rounded-xl border border-border bg-background px-2 text-xs font-medium"
+            >
+              <option value="en">EN</option>
+              <option value="te">తెలుగు</option>
+              <option value="hi">हिंदी</option>
+            </select>
             <Button
               variant="ghost"
               size="sm"

@@ -24,6 +24,7 @@ import {
 import { api } from '../../services/api';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
+import { AppLanguage, useLanguage } from '../../context/LanguageContext';
 import { Button, Card } from '../../components/ui/Primitives';
 
 const PLASTIC_CODES = [
@@ -54,6 +55,7 @@ const FAQS = [
 export function LandingPage() {
   const { theme, toggleTheme } = useTheme();
   const { user } = useAuth();
+  const { lang, setLang, t } = useLanguage();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -97,31 +99,41 @@ export function LandingPage() {
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-muted-foreground">
-            <a href="#how-it-works" className="hover:text-foreground">How It Works</a>
+            <a href="#how-it-works" className="hover:text-foreground">{t('nav.howItWorks')}</a>
             <Link to="/ecomap" className="hover:text-foreground font-semibold text-[#22C55E]">
-              EcoMap
+              {t('nav.ecoMap')}
             </Link>
-            <Link to="/track" className="hover:text-foreground">Track Waste</Link>
-            <a href="#ecorewards" className="hover:text-foreground">EcoRewards</a>
-            <Link to="/partnerships" className="hover:text-foreground">Partnerships</Link>
+            <Link to="/track" className="hover:text-foreground">{t('nav.trackWaste')}</Link>
+            <a href="#ecorewards" className="hover:text-foreground">{t('nav.ecoRewards')}</a>
+            <Link to="/partnerships" className="hover:text-foreground">{t('nav.partnerships')}</Link>
           </nav>
 
           <div className="flex items-center gap-2">
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value as AppLanguage)}
+              aria-label="Select language"
+              className="h-9 rounded-xl border border-border bg-card px-2 text-xs font-medium"
+            >
+              <option value="en">EN</option>
+              <option value="te">తెలుగు</option>
+              <option value="hi">हिंदी</option>
+            </select>
             <Button variant="ghost" size="sm" onClick={toggleTheme} aria-label="Toggle theme">
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </Button>
             <div className="hidden sm:flex items-center gap-2">
               {user ? (
                 <Link to={portalLink}>
-                  <Button size="sm">Open Portal</Button>
+                  <Button size="sm">{t('nav.openPortal')}</Button>
                 </Link>
               ) : (
                 <>
                   <Link to="/login">
-                    <Button variant="outline" size="sm">Sign In</Button>
+                    <Button variant="outline" size="sm">{t('nav.signIn')}</Button>
                   </Link>
                   <Link to="/register">
-                    <Button size="sm">Get Started</Button>
+                    <Button size="sm">{t('nav.getStarted')}</Button>
                   </Link>
                 </>
               )}
@@ -182,25 +194,24 @@ export function LandingPage() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 md:py-20 grid lg:grid-cols-2 gap-10 items-center">
         <div className="space-y-6">
           <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#22C55E] dark:text-[#A3E635]">
-            Traceable Plastic Recovery &amp; Regeneration
+            {t('hero.eyebrow')}
           </p>
           <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight leading-[1.12]">
-            Turn Plastic Waste Into a{' '}
-            <span className="text-[#22C55E] dark:text-[#A3E635]">Better Tomorrow.</span>
+            {t('hero.titleLead')}{' '}
+            <span className="text-[#22C55E] dark:text-[#A3E635]">{t('hero.titleHighlight')}</span>
           </h1>
           <p className="text-base text-muted-foreground max-w-xl leading-relaxed">
-            Register household or institutional plastic in seconds, get instant AI sorting guidance,
-            track verified pickups with QR Waste Passports, and earn EcoRewards.
+            {t('hero.subtitle')}
           </p>
           <div className="flex flex-wrap gap-3">
             <Link to={user ? '/contributor/register-waste' : '/register'}>
               <Button size="lg">
-                Register Waste <ArrowRight className="w-4 h-4" />
+                {t('hero.ctaPrimary')} <ArrowRight className="w-4 h-4" />
               </Button>
             </Link>
             <Link to="/ecomap">
               <Button variant="outline" size="lg">
-                <MapPin className="w-4 h-4" /> Explore Recycling Centers
+                <MapPin className="w-4 h-4" /> {t('hero.ctaSecondary')}
               </Button>
             </Link>
           </div>
