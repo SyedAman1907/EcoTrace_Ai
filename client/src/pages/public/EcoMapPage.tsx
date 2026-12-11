@@ -18,6 +18,7 @@ import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { Button, Card, Input } from '../../components/ui/Primitives';
+import { attachConfiguredTileLayer } from '../../config/mapProvider';
 
 function getMarkerColor(f: any): string {
   if (f.verificationStatus === 'PENDING_VERIFICATION') return '#64748B'; // Grey: unverified
@@ -54,6 +55,7 @@ export function EcoMapPage() {
   const [discoverOsm, setDiscoverOsm] = useState(false);
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
   const [fullScreen, setFullScreen] = useState(false);
+  const [tileError, setTileError] = useState('');
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() =>
     user?.profile?.latitude && user?.profile?.longitude
       ? { lat: Number(user.profile.latitude), lng: Number(user.profile.longitude) }
@@ -139,9 +141,7 @@ export function EcoMapPage() {
 
     if (!mapRef.current) {
       mapRef.current = L.map(mapContainerRef.current).setView([15.4777, 78.4836], 8);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-      }).addTo(mapRef.current);
+      attachConfiguredTileLayer(mapRef.current, setTileError);
     }
 
     const map = mapRef.current;
@@ -339,6 +339,11 @@ export function EcoMapPage() {
         </div>
 
         {/* Map + Sidebar */}
+        {tileError && (
+          <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs">
+            {tileError}
+          </div>
+        )}
         <div className={`grid gap-4 ${fullScreen ? '' : 'lg:grid-cols-3'}`}>
           {viewMode === 'map' && (
             <div className={`${fullScreen ? 'col-span-full' : 'lg:col-span-2'} relative`}>

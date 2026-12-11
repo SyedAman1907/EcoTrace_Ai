@@ -56,6 +56,9 @@ app.use(
                 'blob:',
                 'https://res.cloudinary.com',
                 'https://*.tile.openstreetmap.org',
+                'https://*.basemaps.cartocdn.com',
+                'https://maps.geoapify.com',
+                'https://api.maptiler.com',
                 'https://unpkg.com',
               ],
               connectSrc: [

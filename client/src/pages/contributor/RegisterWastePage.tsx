@@ -22,6 +22,7 @@ import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { AIClassificationResult, WasteBatch } from '../../types';
 import { Button, Card, Input } from '../../components/ui/Primitives';
+import { attachConfiguredTileLayer } from '../../config/mapProvider';
 
 const CATEGORIES = ['PET', 'HDPE', 'PVC', 'LDPE', 'PP', 'PS', 'OTHER'];
 const EWASTE_CATEGORIES = [
@@ -191,9 +192,7 @@ export function RegisterWastePage() {
         hasCoords ? [lat, lng] : [20.5937, 78.9629],
         hasCoords ? 15 : 5
       );
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-      }).addTo(mapRef.current);
+      attachConfiguredTileLayer(mapRef.current);
 
       mapRef.current.on('click', (e: L.LeafletMouseEvent) => {
         updateCoordinatesAndReverseGeocode(e.latlng.lat, e.latlng.lng);
@@ -364,7 +363,9 @@ export function RegisterWastePage() {
       pickupLng: lng.toFixed(6),
     }));
     try {
-      const res = await api.get(`/facilities/reverse-geocode?lat=${lat}&lng=${lng}`);
+      const res = await api.get(`/facilities/reverse-geocode?lat=${lat}&lng=${lng}`, {
+        timeout: 8000,
+      });
       const addr = res.data.data;
       if (addr) {
         setForm((prev) => ({
@@ -376,8 +377,9 @@ export function RegisterWastePage() {
           pickupPostalCode: addr.postalCode || prev.pickupPostalCode,
         }));
       }
+      setGpsStatus(`GPS locked (${lat.toFixed(4)}, ${lng.toFixed(4)}). Address updated.`);
     } catch {
-      // Preserve detected coordinates even if reverse geocoding fails
+      setGpsStatus(`GPS locked (${lat.toFixed(4)}, ${lng.toFixed(4)}). Reverse geocoding unavailable; verify address manually.`);
     }
   };
 

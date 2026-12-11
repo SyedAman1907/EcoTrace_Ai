@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { attachConfiguredTileLayer } from '../../config/mapProvider';
 
 export interface CenterMarker {
   id: string;
@@ -30,15 +31,14 @@ export function RecyclingMap({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
+  const [tileError, setTileError] = useState('');
 
   useEffect(() => {
     if (!containerRef.current) return;
 
     if (!mapRef.current) {
       mapRef.current = L.map(containerRef.current).setView([20.5937, 78.9629], 5);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap contributors',
-      }).addTo(mapRef.current);
+      attachConfiguredTileLayer(mapRef.current, setTileError);
     }
 
     const map = mapRef.current;
@@ -90,10 +90,17 @@ export function RecyclingMap({
   }, [centers, hotspots]);
 
   return (
-    <div
-      ref={containerRef}
-      style={{ height }}
-      className="w-full rounded-2xl border border-border overflow-hidden z-0"
-    />
+    <div className="space-y-2">
+      {tileError && (
+        <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs">
+          {tileError}
+        </div>
+      )}
+      <div
+        ref={containerRef}
+        style={{ height }}
+        className="w-full rounded-2xl border border-border overflow-hidden z-0"
+      />
+    </div>
   );
 }
