@@ -221,6 +221,12 @@ const clientDistDir = [
   path.resolve(__dirname, '../../client/dist'),
 ].find((dir) => fs.existsSync(path.join(dir, 'index.html')));
 
+if (env.NODE_ENV === 'production' && !clientDistDir) {
+  throw new Error(
+    'Production frontend build is missing (expected ../public/index.html or ../../client/dist/index.html).'
+  );
+}
+
 if (clientDistDir) {
   app.use(express.static(clientDistDir, { maxAge: '1d', index: false }));
   app.get('*', (req, res, next) => {
@@ -228,7 +234,8 @@ if (clientDistDir) {
       req.path.startsWith('/api') ||
       req.path.startsWith('/health') ||
       req.path.startsWith('/ready') ||
-      req.path.startsWith('/socket.io')
+      req.path.startsWith('/socket.io') ||
+      Boolean(path.extname(req.path))
     ) {
       return next();
     }
