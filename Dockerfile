@@ -44,5 +44,7 @@ COPY --from=server-builder /app/server/node_modules/.bin ./node_modules/.bin
 COPY --from=server-builder /app/server/dist ./dist
 COPY --from=client-builder /app/client/dist ./public
 
+RUN test -f /app/public/index.html && test -d /app/public/assets && test -f /app/dist/server.js && test -f /app/dist/app.js
+
 EXPOSE 8080
 CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/server.js"]
