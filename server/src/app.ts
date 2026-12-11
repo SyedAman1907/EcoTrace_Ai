@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import morgan from 'morgan';
+import fs from 'fs';
 import path from 'path';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env';
@@ -41,7 +42,34 @@ app.use(requestContextAndLogger);
 app.use(
   helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
-    contentSecurityPolicy: env.NODE_ENV === 'production' ? undefined : false,
+    contentSecurityPolicy:
+      env.NODE_ENV === 'production'
+        ? {
+            directives: {
+              defaultSrc: ["'self'"],
+              scriptSrc: ["'self'", "'unsafe-inline'"],
+              styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+              fontSrc: ["'self'", 'https://fonts.gstatic.com', 'data:'],
+              imgSrc: [
+                "'self'",
+                'data:',
+                'blob:',
+                'https://res.cloudinary.com',
+                'https://*.tile.openstreetmap.org',
+                'https://unpkg.com',
+              ],
+              connectSrc: [
+                "'self'",
+                'wss:',
+                'ws:',
+                'https://nominatim.openstreetmap.org',
+                'https://overpass-api.de',
+                'https://router.project-osrm.org',
+                'https://res.cloudinary.com',
+              ],
+            },
+          }
+        : false,
   })
 );
 
@@ -177,6 +205,36 @@ app.use('/api/v1/partnerships', partnershipRoutes);
 // /api/* aliases for /api/auth/* and /api/admin/*
 app.use('/api/auth', authRoutes);
 app.use('/api/admin', adminRoutes);
+
+// JSON 404 for unknown API routes
+app.use('/api', (_req, res) => {
+  res.status(404).json({
+    success: false,
+    code: 'NOT_FOUND',
+    message: 'API route not found',
+  });
+});
+
+// Serve compiled React frontend in unified single-service deployment
+const clientDistDir = [
+  path.resolve(__dirname, '../public'),
+  path.resolve(__dirname, '../../client/dist'),
+].find((dir) => fs.existsSync(path.join(dir, 'index.html')));
+
+if (clientDistDir) {
+  app.use(express.static(clientDistDir, { maxAge: '1d', index: false }));
+  app.get('*', (req, res, next) => {
+    if (
+      req.path.startsWith('/api') ||
+      req.path.startsWith('/health') ||
+      req.path.startsWith('/ready') ||
+      req.path.startsWith('/socket.io')
+    ) {
+      return next();
+    }
+    return res.sendFile(path.join(clientDistDir, 'index.html'));
+  });
+}
 
 app.use(errorHandler);
 
