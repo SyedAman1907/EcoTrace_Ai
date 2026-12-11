@@ -31,8 +31,8 @@ async function connectDatabaseWithRetry(maxRetries = 5, baseDelayMs = 2000): Pro
 }
 
 async function start() {
-  server.listen(env.PORT, () => {
-    console.log(`EcoTrace AI Server running on port ${env.PORT} (${env.NODE_ENV})`);
+  server.listen(env.PORT, '0.0.0.0', () => {
+    console.log(`EcoTrace AI Server running on 0.0.0.0:${env.PORT} (${env.NODE_ENV})`);
   });
   await connectDatabaseWithRetry();
 }
