@@ -271,6 +271,7 @@ export const collectorsService = {
     gpsLng?: number;
     evidenceUrls?: string[];
     notes?: string;
+    collectionOtp?: string;
     offlineSynced?: boolean;
   }) {
     if (params.measuredWeightKg <= 0) {
@@ -289,6 +290,13 @@ export const collectorsService = {
     if (!batch) throw new NotFoundError('Waste batch not found');
     if (batch.collectionRecord) {
       throw new ConflictError('Collection already recorded for this batch (duplicate scan prevented)');
+    }
+    if (
+      params.collectionOtp !== undefined &&
+      batch.pickupRequest?.collectionOtp &&
+      params.collectionOtp !== batch.pickupRequest.collectionOtp
+    ) {
+      throw new BadRequestError('Invalid contributor collection OTP');
     }
 
     validateStateTransition(batch.status, 'COLLECTED', 'COLLECTOR', batch.deliveryMode);

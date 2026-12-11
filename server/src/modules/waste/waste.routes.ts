@@ -9,6 +9,7 @@ import { imageUploadLimiter, publicTrackLimiter } from '../../middleware/rateLim
 import { wasteService } from './waste.service';
 import { prisma } from '../../config/prisma';
 import { parsePagination, sendSuccess } from '../../utils/response';
+import { normalizeWeightToKg, WeightUnit } from '../../utils/weight';
 import { NotFoundError } from '../../utils/errors';
 
 const router = Router();
@@ -46,10 +47,14 @@ router.post(
   async (req: Request, res: Response) => {
     const bodySchema = z.object({
       plasticCode: z.string().optional(),
+      wasteDomain: z.enum(['PLASTIC', 'ELECTRONIC', 'BATTERY', 'MIXED']).optional(),
+      ewasteCategory: z.string().max(60).optional(),
       title: z.string().max(160).optional(),
       description: z.string().max(1000).optional(),
       itemCount: z.coerce.number().int().positive().optional(),
-      estimatedWeightKg: z.coerce.number().positive(),
+      enteredWeightValue: z.coerce.number().positive().optional(),
+      enteredWeightUnit: z.enum(['mg', 'g', 'kg']).default('kg'),
+      estimatedWeightKg: z.coerce.number().positive().optional(),
       deliveryMode: z.enum(['PICKUP', 'SELF_DELIVERY']).default('PICKUP'),
       pickupAddress: z.string().max(300).optional(),
       pickupCity: z.string().max(100).optional(),
@@ -70,10 +75,17 @@ router.post(
 
     const parsed = await bodySchema.parseAsync(req.body);
     const files = (req.files as Express.Multer.File[]) || [];
+    const normalizedKg =
+      parsed.enteredWeightValue !== undefined
+        ? normalizeWeightToKg(parsed.enteredWeightValue, parsed.enteredWeightUnit as WeightUnit)
+        : normalizeWeightToKg(parsed.estimatedWeightKg || 0, 'kg');
 
     const result = await wasteService.registerWaste({
       contributorId: req.user!.userId,
       ...parsed,
+      estimatedWeightKg: normalizedKg,
+      enteredWeightValue: parsed.enteredWeightValue ?? normalizedKg,
+      enteredWeightUnit: parsed.enteredWeightUnit as WeightUnit,
       files,
     });
 

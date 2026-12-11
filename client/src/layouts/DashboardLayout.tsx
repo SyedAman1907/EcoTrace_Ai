@@ -66,9 +66,16 @@ export function DashboardLayout({
 
   return (
     <div className="min-h-screen flex bg-background text-foreground">
+      <a
+        href="#dashboard-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#22C55E] focus:text-white focus:text-sm focus:font-semibold"
+      >
+        Skip to main content
+      </a>
+
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden md:flex flex-col border-r border-border bg-[#172D23] text-[#F5F7F2] dark:bg-[#0b120e] transition-all duration-200 ${
+        className={`hidden md:flex flex-col border-r border-border bg-[#142D23] text-[#F6F8F4] dark:bg-[#0b120e] transition-all duration-200 ${
           collapsed ? 'w-20' : 'w-64'
         }`}
       >
@@ -123,7 +130,7 @@ export function DashboardLayout({
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
-          <div className="w-64 bg-[#172D23] text-[#F5F7F2] p-4 flex flex-col">
+          <div className="w-64 bg-[#142D23] text-[#F6F8F4] p-4 flex flex-col">
             <div className="flex items-center justify-between mb-6">
               <span className="font-bold text-lg flex items-center gap-2">
                 <Leaf className="w-5 h-5 text-[#22C55E]" /> EcoTrace AI
@@ -243,7 +250,7 @@ export function DashboardLayout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 pb-20 md:pb-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main id="dashboard-main" className="flex-1 p-4 sm:p-6 pb-20 md:pb-6 max-w-7xl w-full mx-auto">{children}</main>
 
         {/* Mobile Bottom Navigation */}
         {navItems.length > 2 && (

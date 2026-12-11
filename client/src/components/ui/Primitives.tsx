@@ -18,16 +18,16 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       primary:
         'bg-[#22C55E] text-white hover:bg-[#16A34A] dark:bg-[#A3E635] dark:text-[#101814] dark:hover:bg-[#bef264]',
       secondary:
-        'bg-[#172D23] text-[#F5F7F2] hover:bg-[#234234] dark:bg-[#E6F0E9] dark:text-[#101814]',
+        'bg-[#142D23] text-[#F6F8F4] hover:bg-[#1E4032] dark:bg-[#E6F0E9] dark:text-[#101814]',
       outline:
         'border border-border bg-transparent hover:bg-muted text-foreground',
       ghost: 'bg-transparent hover:bg-muted text-foreground',
-      destructive: 'bg-red-600 text-white hover:bg-red-700',
+      destructive: 'bg-[#EF4444] text-white hover:bg-red-600',
     };
     const sizes = {
-      sm: 'h-8 px-3 text-xs rounded-lg',
-      md: 'h-10 px-4 text-sm rounded-xl',
-      lg: 'h-12 px-6 text-base rounded-xl',
+      sm: 'min-h-[36px] px-3.5 text-xs rounded-lg',
+      md: 'min-h-[42px] px-4 text-sm rounded-xl',
+      lg: 'min-h-[48px] px-6 text-base rounded-xl',
     };
 
     return (
@@ -92,7 +92,7 @@ export function StatCard({
           'p-3 rounded-xl',
           accent
             ? 'bg-[#22C55E]/15 text-[#22C55E] dark:bg-[#A3E635]/15 dark:text-[#A3E635]'
-            : 'bg-[#172D23]/10 text-[#172D23] dark:bg-[#E6F0E9]/10 dark:text-[#E6F0E9]'
+            : 'bg-[#142D23]/10 text-[#142D23] dark:bg-[#E6F0E9]/10 dark:text-[#E6F0E9]'
         )}
       >
         <Icon className="w-5 h-5" />

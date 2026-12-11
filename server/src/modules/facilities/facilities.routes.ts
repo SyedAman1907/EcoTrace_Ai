@@ -102,6 +102,56 @@ router.get('/', facilityDiscoveryLimiter, async (req: Request, res: Response) =>
   });
 });
 
+// Intelligent Recycling Facility Matching
+router.get('/recommend', async (req: Request, res: Response) => {
+  const city = typeof req.query.city === 'string' ? req.query.city.trim() : '';
+  const plastic = typeof req.query.plastic === 'string' ? req.query.plastic.trim().toUpperCase() : '';
+  let lat = req.query.lat ? Number(req.query.lat) : null;
+  let lng = req.query.lng ? Number(req.query.lng) : null;
+
+  if ((lat === null || lng === null) && city) {
+    const geo = await geocodeAddressNominatim(`${city}, India`);
+    if (geo) {
+      lat = geo.latitude;
+      lng = geo.longitude;
+    }
+  }
+
+  const facilities = await prisma.facility.findMany({
+    where: {
+      deletedAt: null,
+      recoveryClassification: 'MATERIAL_RECYCLING',
+      verificationStatus: { notIn: ['REJECTED', 'CLOSED'] },
+    },
+    include: { materials: true, capacity: true },
+    take: 100,
+  });
+
+  const ranked = facilities
+    .map((f) => {
+      let distanceKm: number | null = null;
+      let score = f.isActivePartner ? 40 : 10;
+      if (f.verificationStatus === 'VERIFIED_EXTERNAL') score += 15;
+      if (plastic && f.materials.some((m) => m.plasticCode === plastic)) score += 25;
+      if (city && (f.city.toLowerCase().includes(city.toLowerCase()) || (f.district || '').toLowerCase().includes(city.toLowerCase()))) {
+        score += 20;
+      }
+      if (lat !== null && lng !== null && f.latitude && f.longitude) {
+        distanceKm = haversineDistanceKm(lat, lng, Number(f.latitude), Number(f.longitude));
+        score += Math.max(0, 40 - distanceKm * 0.5);
+      }
+      return {
+        ...f,
+        distanceKm,
+        matchScore: Number(score.toFixed(1)),
+      };
+    })
+    .sort((a, b) => b.matchScore - a.matchScore)
+    .slice(0, 5);
+
+  return sendSuccess(res, ranked);
+});
+
 // Geocode helper endpoint (Nominatim proxy with server caching)
 router.get('/geocode', async (req: Request, res: Response) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -263,6 +313,175 @@ router.patch(
     });
 
     return sendSuccess(res, updated, 'Facility verification updated');
+  }
+);
+
+// Admin: Data Source Management overview
+router.get('/sources', authenticate, requireRole('ADMIN'), async (_req: Request, res: Response) => {
+  const [grouped, totalFacilities, verifiedPartners] = await Promise.all([
+    prisma.facilitySource.groupBy({
+      by: ['sourceName', 'sourceUrl'],
+      _count: { id: true },
+      _max: { discoveredAt: true },
+    }),
+    prisma.facility.count({ where: { deletedAt: null } }),
+    prisma.facility.count({ where: { deletedAt: null, isActivePartner: true } }),
+  ]);
+
+  const sources = [
+    {
+      sourceName: 'OpenStreetMap Overpass API',
+      sourceUrl: 'https://overpass-api.de/api/interpreter',
+      apiAvailable: true,
+      verificationStatus: 'EXTERNAL_UNVERIFIED',
+      importedCount:
+        grouped.find((g) => g.sourceName.toLowerCase().includes('overpass'))?._count.id ?? 0,
+      lastSyncAt:
+        grouped.find((g) => g.sourceName.toLowerCase().includes('overpass'))?._max.discoveredAt ?? null,
+    },
+    {
+      sourceName: 'Nominatim Geocoding',
+      sourceUrl: 'https://nominatim.openstreetmap.org',
+      apiAvailable: true,
+      verificationStatus: 'GEOCODER_ONLY',
+      importedCount: 0,
+      lastSyncAt: null,
+    },
+    {
+      sourceName: 'CPCB / APPCB Official Directory (CSV Import)',
+      sourceUrl: 'https://cpcb.nic.in',
+      apiAvailable: false,
+      verificationStatus: 'ADMIN_REVIEW_REQUIRED',
+      importedCount:
+        grouped
+          .filter((g) => g.sourceName.toLowerCase().includes('cpcb') || g.sourceName.toLowerCase().includes('csv'))
+          .reduce((acc, g) => acc + g._count.id, 0),
+      lastSyncAt:
+        grouped.find((g) => g.sourceName.toLowerCase().includes('cpcb') || g.sourceName.toLowerCase().includes('csv'))
+          ?._max.discoveredAt ?? null,
+    },
+  ];
+
+  return sendSuccess(res, {
+    sources,
+    persistedSources: grouped,
+    totals: { totalFacilities, verifiedPartners },
+  });
+});
+
+// Admin: CSV / Structured Directory Import for CPCB & SPCB plastic/e-waste recyclers
+router.post(
+  '/import-csv',
+  authenticate,
+  requireRole('ADMIN'),
+  validate({
+    body: z.object({
+      sourceName: z.string().min(2).default('CPCB_CSV_DIRECTORY'),
+      sourceUrl: z.string().url().optional(),
+      rows: z
+        .array(
+          z.object({
+            name: z.string().min(2),
+            category: z.nativeEnum(FacilityCategory).default('PLASTIC_RECYCLING_FACTORY'),
+            address: z.string().min(2),
+            city: z.string().optional(),
+            district: z.string().optional(),
+            state: z.string().optional(),
+            postalCode: z.string().optional(),
+            latitude: z.coerce.number().optional(),
+            longitude: z.coerce.number().optional(),
+            permitNumber: z.string().optional(),
+            supportedMaterials: z.array(z.string()).optional(),
+          })
+        )
+        .min(1)
+        .max(200),
+    }),
+  }),
+  async (req: Request, res: Response) => {
+    let importedCount = 0;
+    let duplicateCount = 0;
+    let failedCount = 0;
+
+    for (const row of req.body.rows) {
+      try {
+        const existing = await prisma.facility.findFirst({
+          where: {
+            deletedAt: null,
+            name: { equals: row.name, mode: 'insensitive' },
+            ...(row.city ? { city: { equals: row.city, mode: 'insensitive' } } : {}),
+          },
+        });
+        if (existing) {
+          duplicateCount += 1;
+          continue;
+        }
+
+        let lat = row.latitude;
+        let lng = row.longitude;
+        if ((lat === undefined || lng === undefined) && (row.address || row.city)) {
+          const geo = await geocodeAddressNominatim(
+            [row.address, row.city, row.district, row.state, row.postalCode, 'India']
+              .filter(Boolean)
+              .join(', ')
+          ).catch(() => null);
+          if (geo) {
+            lat = geo.latitude;
+            lng = geo.longitude;
+          }
+        }
+
+        const created = await prisma.facility.create({
+          data: {
+            name: row.name,
+            category: row.category,
+            address: row.address,
+            city: row.city || 'Unknown',
+            district: row.district,
+            state: row.state || 'India',
+            postalCode: row.postalCode,
+            latitude: lat,
+            longitude: lng,
+            regulatoryRegNumber: row.permitNumber,
+            verificationStatus: 'PENDING_VERIFICATION',
+            isActivePartner: false,
+            sources: {
+              create: {
+                sourceName: req.body.sourceName,
+                sourceUrl: req.body.sourceUrl,
+                externalId: `${req.body.sourceName}:${row.name}:${row.postalCode || row.city || ''}`,
+              },
+            },
+          },
+        });
+
+        if (row.supportedMaterials?.length) {
+          for (const code of row.supportedMaterials) {
+            await prisma.facilityMaterial.create({
+              data: { facilityId: created.id, plasticCode: code.toUpperCase() },
+            });
+          }
+        }
+        importedCount += 1;
+      } catch {
+        failedCount += 1;
+      }
+    }
+
+    await recordAuditLog({
+      userId: req.user!.userId,
+      action: 'FACILITY_CSV_IMPORT',
+      entityType: 'Facility',
+      entityId: req.body.sourceName,
+      details: { importedCount, duplicateCount, failedCount },
+    });
+
+    return sendSuccess(
+      res,
+      { importedCount, duplicateCount, failedCount },
+      'Directory import completed',
+      201
+    );
   }
 );
 

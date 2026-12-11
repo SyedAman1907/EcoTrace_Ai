@@ -214,8 +214,50 @@ export function BatchTrackDetailPage() {
         </Card>
 
         <Card className="p-5 md:col-span-2 space-y-4">
-          <h3 className="font-bold text-sm">Live Lifecycle Timeline</h3>
+          <h3 className="font-bold text-sm">Plastic Digital Twin &amp; Lifecycle Timeline</h3>
           <TrackingTimeline events={data.trackingHistory || []} />
+
+          {data.regenerationProcesses?.length > 0 && (
+            <div className="pt-4 border-t border-border space-y-2">
+              <h4 className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">
+                Regeneration Processing Stages
+              </h4>
+              <div className="flex flex-wrap gap-2">
+                {data.regenerationProcesses.map((p: any) => (
+                  <span
+                    key={p.id}
+                    className="px-2.5 py-1 rounded-full text-xs bg-[#22C55E]/15 text-[#142D23] dark:text-[#A3E635] font-medium"
+                  >
+                    {p.stage.replace(/_/g, ' ')}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {data.recycledMaterialOutputs?.length > 0 && (
+            <div className="pt-4 border-t border-border space-y-2">
+              <h4 className="font-semibold text-xs uppercase tracking-wider text-muted-foreground">
+                Regenerated Material Output Passport
+              </h4>
+              {data.recycledMaterialOutputs.map((out: any) => (
+                <div key={out.id} className="p-3 rounded-xl border border-border text-xs space-y-1">
+                  <div className="flex justify-between font-bold">
+                    <span className="font-mono">{out.outputBatchNumber}</span>
+                    <span className="text-[#22C55E]">{out.outputMaterialType}</span>
+                  </div>
+                  <p>
+                    Contributed: {out.contributedWeightKg} kg → Output Batch Total: {out.outputWeightKg} kg
+                  </p>
+                  {out.dispatches?.length > 0 && (
+                    <p className="text-muted-foreground">
+                      Dispatched to: {out.dispatches.map((d: any) => `${d.manufacturerName} (${d.destinationCity})`).join(', ')}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </Card>
       </div>
     </div>
@@ -414,34 +456,127 @@ export function LeaderboardAndMapPage() {
 
 export function ProfileSettingsPage() {
   const { user, refreshUser } = useAuth();
+  const qc = useQueryClient();
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [address, setAddress] = useState(user?.profile?.address || '');
+  const [landmark, setLandmark] = useState((user?.profile as any)?.landmark || '');
   const [city, setCity] = useState(user?.profile?.city || '');
   const [district, setDistrict] = useState(user?.profile?.district || '');
   const [state, setState] = useState(user?.profile?.state || '');
   const [postalCode, setPostalCode] = useState(user?.profile?.postalCode || '');
+  const [country, setCountry] = useState((user?.profile as any)?.country || 'India');
+  const [latitude, setLatitude] = useState<string>(
+    user?.profile?.latitude ? String(user.profile.latitude) : ''
+  );
+  const [longitude, setLongitude] = useState<string>(
+    user?.profile?.longitude ? String(user.profile.longitude) : ''
+  );
   const [lang, setLang] = useState<'en' | 'te' | 'hi'>(user?.profile?.preferredLang || 'en');
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [gpsMsg, setGpsMsg] = useState('');
+
+  useEffect(() => {
+    if (!user) return;
+    setFullName(user.fullName || '');
+    if (user.profile) {
+      setAddress(user.profile.address || '');
+      setLandmark((user.profile as any).landmark || '');
+      setCity(user.profile.city || '');
+      setDistrict(user.profile.district || '');
+      setState(user.profile.state || '');
+      setPostalCode(user.profile.postalCode || '');
+      setCountry((user.profile as any).country || 'India');
+      setLatitude(user.profile.latitude ? String(user.profile.latitude) : '');
+      setLongitude(user.profile.longitude ? String(user.profile.longitude) : '');
+      setLang(user.profile.preferredLang || 'en');
+    }
+  }, [user]);
+
+  const detectGps = () => {
+    if (!navigator.geolocation) {
+      setGpsMsg('Geolocation is not supported by your browser.');
+      return;
+    }
+    setGpsMsg('Requesting GPS location...');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        setLatitude(lat.toFixed(6));
+        setLongitude(lng.toFixed(6));
+        setGpsMsg(`GPS locked (±${Math.round(pos.coords.accuracy)} m).`);
+        try {
+          const res = await api.get(`/facilities/reverse-geocode?lat=${lat}&lng=${lng}`);
+          const g = res.data.data;
+          if (g) {
+            if (g.address) setAddress(g.address);
+            if (g.city) setCity(g.city);
+            if (g.district) setDistrict(g.district);
+            if (g.state) setState(g.state);
+            if (g.postalCode) setPostalCode(g.postalCode);
+          }
+        } catch {
+          // keep coordinates even if reverse geocoding fails
+        }
+      },
+      (err) => {
+        setGpsMsg(err.message || 'Unable to access GPS location.');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    await api.patch('/users/profile', {
-      fullName,
-      address,
-      city,
-      district,
-      state,
-      postalCode,
-      preferredLang: lang,
-    });
-    await refreshUser();
-    setSaved(true);
+    setSaving(true);
+    setSaved(false);
+    try {
+      await api.patch('/users/profile', {
+        fullName,
+        address,
+        landmark,
+        city,
+        district,
+        state,
+        postalCode,
+        country,
+        ...(latitude && longitude
+          ? {
+              latitude: Number(latitude),
+              longitude: Number(longitude),
+              geocodeAccuracy: gpsMsg ? 'GPS_CONFIRMED' : 'PROFILE_SAVED',
+            }
+          : {}),
+        preferredLang: lang,
+      });
+      await refreshUser();
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['ecomap-facilities'] }),
+        qc.invalidateQueries({ queryKey: ['recommended-facilities'] }),
+        qc.invalidateQueries({ queryKey: ['contributor-dashboard'] }),
+        qc.invalidateQueries({ queryKey: ['collector-dashboard'] }),
+      ]);
+      setSaved(true);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <Card className="max-w-lg p-6 space-y-4">
-      <h2 className="text-xl font-bold">Profile &amp; Location Settings</h2>
-      {saved && <p className="text-xs text-[#22C55E] font-semibold">Profile saved!</p>}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xl font-bold">Profile &amp; Location Settings</h2>
+        <Button type="button" variant="outline" size="sm" onClick={detectGps}>
+          <MapPin className="w-3.5 h-3.5" /> Detect GPS
+        </Button>
+      </div>
+      {gpsMsg && <p className="text-xs text-muted-foreground">{gpsMsg}</p>}
+      {saved && (
+        <p className="text-xs text-[#22C55E] font-semibold">
+          Profile &amp; location synchronized across EcoMap and Waste Registration!
+        </p>
+      )}
       <form onSubmit={save} className="space-y-3">
         <div className="space-y-1">
           <label className="text-xs font-medium">Full Name</label>
@@ -451,10 +586,14 @@ export function ProfileSettingsPage() {
           <label className="text-xs font-medium">Street Address</label>
           <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Street, house/building no." />
         </div>
+        <div className="space-y-1">
+          <label className="text-xs font-medium">Landmark</label>
+          <Input value={landmark} onChange={(e) => setLandmark(e.target.value)} placeholder="Near landmark or locality" />
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <label className="text-xs font-medium">City</label>
-            <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Nandyal" />
+            <Input value={city} onChange={(e) => { setCity(e.target.value); setLatitude(''); setLongitude(''); }} placeholder="e.g. Nandyal" />
           </div>
           <div className="space-y-1">
             <label className="text-xs font-medium">District</label>
@@ -466,7 +605,21 @@ export function ProfileSettingsPage() {
           </div>
           <div className="space-y-1">
             <label className="text-xs font-medium">PIN Code</label>
-            <Input value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="518501" />
+            <Input value={postalCode} onChange={(e) => { setPostalCode(e.target.value); setLatitude(''); setLongitude(''); }} placeholder="518501" />
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Country</label>
+            <Input value={country} onChange={(e) => setCountry(e.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Latitude</label>
+            <Input value={latitude} onChange={(e) => setLatitude(e.target.value)} placeholder="Auto-geocoded" />
+          </div>
+          <div className="space-y-1">
+            <label className="text-xs font-medium">Longitude</label>
+            <Input value={longitude} onChange={(e) => setLongitude(e.target.value)} placeholder="Auto-geocoded" />
           </div>
         </div>
         <div className="space-y-1">
@@ -481,7 +634,9 @@ export function ProfileSettingsPage() {
             <option value="hi">Hindi (हिंदी)</option>
           </select>
         </div>
-        <Button type="submit">Save Changes</Button>
+        <Button type="submit" disabled={saving}>
+          {saving ? 'Saving...' : 'Save Changes'}
+        </Button>
       </form>
     </Card>
   );

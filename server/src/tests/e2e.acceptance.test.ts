@@ -32,14 +32,23 @@ describe('EcoTrace AI - Live End-to-End Acceptance Scenario', () => {
   let certificateNumber = '';
 
   afterAll(async () => {
-    if (batchId) {
-      await prisma.certificate.deleteMany({ where: { wasteBatchId: batchId } });
-      await prisma.environmentalImpact.deleteMany({ where: { wasteBatchId: batchId } });
-      await prisma.rewardTransaction.deleteMany({ where: { wasteBatchId: batchId } });
-      await prisma.recyclingRecord.deleteMany({ where: { wasteBatchId: batchId } });
-      await prisma.deliveryRecord.deleteMany({ where: { wasteBatchId: batchId } });
-      await prisma.collectionRecord.deleteMany({ where: { wasteBatchId: batchId } });
-      await prisma.wasteBatch.deleteMany({ where: { id: batchId } });
+    const userBatches = createdUserIds.length
+      ? await prisma.wasteBatch.findMany({
+          where: { contributorId: { in: createdUserIds } },
+          select: { id: true },
+        })
+      : [];
+    const batchIdsToClean = Array.from(
+      new Set([...(batchId ? [batchId] : []), ...userBatches.map((b) => b.id)])
+    );
+    if (batchIdsToClean.length > 0) {
+      await prisma.certificate.deleteMany({ where: { wasteBatchId: { in: batchIdsToClean } } });
+      await prisma.environmentalImpact.deleteMany({ where: { wasteBatchId: { in: batchIdsToClean } } });
+      await prisma.rewardTransaction.deleteMany({ where: { wasteBatchId: { in: batchIdsToClean } } });
+      await prisma.recyclingRecord.deleteMany({ where: { wasteBatchId: { in: batchIdsToClean } } });
+      await prisma.deliveryRecord.deleteMany({ where: { wasteBatchId: { in: batchIdsToClean } } });
+      await prisma.collectionRecord.deleteMany({ where: { wasteBatchId: { in: batchIdsToClean } } });
+      await prisma.wasteBatch.deleteMany({ where: { id: { in: batchIdsToClean } } });
     }
     if (centerId) {
       await prisma.recyclingInventory.deleteMany({ where: { recyclingCenterId: centerId } });

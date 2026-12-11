@@ -8,6 +8,7 @@ import {
   Camera,
   CheckCircle2,
   Download,
+  Flashlight,
   Loader2,
   MapPin,
   Printer,
@@ -23,6 +24,20 @@ import { AIClassificationResult, WasteBatch } from '../../types';
 import { Button, Card, Input } from '../../components/ui/Primitives';
 
 const CATEGORIES = ['PET', 'HDPE', 'PVC', 'LDPE', 'PP', 'PS', 'OTHER'];
+const EWASTE_CATEGORIES = [
+  'MOBILE_PHONE',
+  'LAPTOP',
+  'DESKTOP_COMPUTER',
+  'KEYBOARD',
+  'CHARGER',
+  'CABLE',
+  'CIRCUIT_BOARD',
+  'MONITOR',
+  'TELEVISION',
+  'SMALL_APPLIANCE',
+  'BATTERY',
+  'OTHER_EWASTE',
+];
 
 /**
  * Compresses large images client-side to <= 1024px max dimension and ~200-450 KB
@@ -72,19 +87,13 @@ export function RegisterWastePage() {
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<string[]>([]);
   const [cameraActive, setCameraActive] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const analyzeAbortRef = useRef<AbortController | null>(null);
 
-  const [aiResult, setAiResult] = useState<
-    (AIClassificationResult & {
-      resinCode?: number | null;
-      suggestedTitle?: string;
-      latencyMs?: number;
-      cached?: boolean;
-      errorCategory?: string;
-    }) | null
-  >(null);
+  const [aiResult, setAiResult] = useState<any>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [aiError, setAiError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -102,8 +111,11 @@ export function RegisterWastePage() {
   const [form, setForm] = useState({
     title: '',
     description: '',
+    wasteDomain: 'PLASTIC' as 'PLASTIC' | 'ELECTRONIC' | 'BATTERY' | 'MIXED',
+    ewasteCategory: '',
     plasticCode: 'PET',
-    estimatedWeightKg: '',
+    weightValue: '',
+    weightUnit: 'kg' as 'mg' | 'g' | 'kg',
     deliveryMode: 'PICKUP' as 'PICKUP' | 'SELF_DELIVERY',
     pickupAddress: user?.profile?.address || '',
     pickupCity: user?.profile?.city || '',
@@ -137,11 +149,28 @@ export function RegisterWastePage() {
     staleTime: 60_000,
   });
 
+  const { data: recommendedFacilities } = useQuery({
+    queryKey: ['recommended-facilities', form.pickupCity, form.plasticCode],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (form.pickupCity) params.set('city', form.pickupCity);
+      if (form.plasticCode) params.set('plastic', form.plasticCode);
+      if (form.pickupLat && form.pickupLng) {
+        params.set('lat', form.pickupLat);
+        params.set('lng', form.pickupLng);
+      }
+      return (await api.get(`/facilities/recommend?${params.toString()}`)).data.data;
+    },
+    enabled: step === 2,
+  });
+
   const stopCamera = () => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    setTorchOn(false);
+    setTorchSupported(false);
     setCameraActive(false);
   };
 
@@ -197,9 +226,12 @@ export function RegisterWastePage() {
     setError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: { ideal: 'environment' } },
       });
       streamRef.current = stream;
+      const track = stream.getVideoTracks()[0];
+      const caps = (track?.getCapabilities?.() || {}) as { torch?: boolean };
+      setTorchSupported(Boolean(caps.torch));
       setCameraActive(true);
       setTimeout(() => {
         if (videoRef.current) {
@@ -209,6 +241,17 @@ export function RegisterWastePage() {
       }, 50);
     } catch {
       setError('Unable to access camera. Allow camera permission or upload an image.');
+    }
+  };
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track) return;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: !torchOn } as any] });
+      setTorchOn((t) => !t);
+    } catch {
+      // torch unsupported
     }
   };
 
@@ -250,15 +293,21 @@ export function RegisterWastePage() {
       });
       const analysis = res.data.data;
       setAiResult(analysis);
-      if (CATEGORIES.includes(analysis.predictedCategory)) {
-        setForm((prev) => ({
-          ...prev,
-          plasticCode: analysis.predictedCategory,
-          title: prev.title || analysis.suggestedTitle || `${analysis.predictedCategory} Plastic Batch`,
-        }));
-      } else if (analysis.suggestedTitle) {
-        setForm((prev) => ({ ...prev, title: prev.title || analysis.suggestedTitle }));
-      }
+      const detectedDomain =
+        analysis.wasteDomain === 'ELECTRONIC' ||
+        analysis.wasteDomain === 'BATTERY' ||
+        analysis.wasteDomain === 'MIXED'
+          ? analysis.wasteDomain
+          : 'PLASTIC';
+      setForm((prev) => ({
+        ...prev,
+        wasteDomain: detectedDomain,
+        ewasteCategory: analysis.ewasteCategory || prev.ewasteCategory,
+        plasticCode: CATEGORIES.includes(analysis.predictedCategory)
+          ? analysis.predictedCategory
+          : prev.plasticCode,
+        title: prev.title || analysis.suggestedTitle || `${analysis.predictedCategory} Waste Batch`,
+      }));
       if (!analysis.serviceAvailable) {
         setAiError(`AI fallback (${analysis.errorCategory || 'UNAVAILABLE'}). Confirm category manually or retry.`);
       }
@@ -387,10 +436,13 @@ export function RegisterWastePage() {
     try {
       const fd = new FormData();
       files.forEach((f) => fd.append('images', f));
-      fd.append('title', form.title || `${form.plasticCode} Plastic Batch`);
+      fd.append('title', form.title || `${form.wasteDomain === 'PLASTIC' ? form.plasticCode : form.ewasteCategory || form.wasteDomain} Waste Batch`);
       if (form.description) fd.append('description', form.description);
-      fd.append('plasticCode', form.plasticCode);
-      fd.append('estimatedWeightKg', form.estimatedWeightKg);
+      fd.append('wasteDomain', form.wasteDomain);
+      if (form.ewasteCategory) fd.append('ewasteCategory', form.ewasteCategory);
+      fd.append('plasticCode', form.wasteDomain === 'PLASTIC' ? form.plasticCode : 'OTHER');
+      fd.append('enteredWeightValue', form.weightValue);
+      fd.append('enteredWeightUnit', form.weightUnit);
       fd.append('deliveryMode', form.deliveryMode);
       if (form.pickupAddress) fd.append('pickupAddress', form.pickupAddress);
       if (form.pickupCity) fd.append('pickupCity', form.pickupCity);
@@ -421,8 +473,16 @@ export function RegisterWastePage() {
 
   const currentRule = (rewardRules || []).find((r: any) => r.plasticType?.code === form.plasticCode);
   const ratePerKg = currentRule ? Number(currentRule.pointsPerKg) : 10;
-  const estWeight = Number(form.estimatedWeightKg || 0);
-  const estPoints = estWeight > 0 ? Math.round(estWeight * ratePerKg) : 0;
+  const rawWeight = Number(form.weightValue || 0);
+  const normalizedKg =
+    rawWeight > 0
+      ? form.weightUnit === 'mg'
+        ? rawWeight / 1_000_000
+        : form.weightUnit === 'g'
+          ? rawWeight / 1_000
+          : rawWeight
+      : 0;
+  const estPoints = normalizedKg > 0 ? Number((normalizedKg * ratePerKg).toFixed(2)) : 0;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">
@@ -486,8 +546,13 @@ export function RegisterWastePage() {
           {cameraActive && (
             <div className="space-y-3">
               <video ref={videoRef} className="w-full max-h-72 rounded-xl bg-black object-cover" playsInline muted />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button type="button" onClick={captureFromCamera}>Capture Photo</Button>
+                {torchSupported && (
+                  <Button type="button" variant="outline" onClick={toggleTorch}>
+                    <Flashlight className="w-4 h-4" /> {torchOn ? 'Flash On' : 'Flash Off'}
+                  </Button>
+                )}
                 <Button type="button" variant="outline" onClick={stopCamera}>Cancel</Button>
               </div>
             </div>
@@ -545,38 +610,102 @@ export function RegisterWastePage() {
           )}
 
           {aiResult && aiResult.serviceAvailable && (
-            <div className="p-4 rounded-xl border border-[#22C55E]/40 bg-[#22C55E]/5 space-y-2 text-xs">
-              <div className="flex items-center justify-between font-bold text-sm">
-                <span className="flex items-center gap-1.5 text-[#172D23] dark:text-[#A3E635]">
+            <div className="p-4 rounded-xl border border-[#22C55E]/40 bg-[#22C55E]/5 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-sm">
+                <span className="flex items-center gap-1.5 text-[#142D23] dark:text-[#A3E635]">
                   <Sparkles className="w-4 h-4 text-[#22C55E]" />
-                  {aiResult.predictedCategory} ({aiResult.latencyMs} ms{aiResult.cached ? ' • Cached' : ''})
+                  {aiResult.detectedObjectName || aiResult.predictedCategory} → {aiResult.predictedCategory}
                 </span>
-                <span className="text-xs font-normal text-muted-foreground">
-                  Verification: Awaiting collector
+                <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-muted">
+                  Certainty: {aiResult.certaintyLabel || 'PROVISIONAL'} • {aiResult.latencyMs} ms
                 </span>
               </div>
-              <div className="grid sm:grid-cols-2 gap-1.5">
-                <p><strong>Detected Object:</strong> {aiResult.detectedObjects?.join(', ') || 'Plastic item'}</p>
-                <p><strong>Resin Code:</strong> {aiResult.resinCode ?? 'Not visible (Provisional)'}</p>
+              <div className="grid sm:grid-cols-3 gap-2">
+                <p><strong>Resin Code:</strong> {aiResult.resinCodeVisible ? `#${aiResult.resinCode}` : 'Not visible'}</p>
+                <p><strong>Objects:</strong> {aiResult.objectCount || 1}</p>
+                <p><strong>Recyclability:</strong> {aiResult.recyclability || 'MEDIUM'}</p>
               </div>
-              <p><strong>Recycling Guidance:</strong> {aiResult.recyclingRecommendations}</p>
+              {aiResult.multiObjectBreakdown?.length > 0 && (
+                <p>
+                  <strong>Multi-Object Breakdown:</strong>{' '}
+                  {aiResult.multiObjectBreakdown
+                    .map((m: any) => `${m.count}× ${m.objectName} (${m.suggestedCategory})`)
+                    .join(', ')}
+                </p>
+              )}
+              {aiResult.potentialRecycledProducts?.length > 0 && (
+                <p>
+                  <strong>Potential Recycled Products (AI):</strong>{' '}
+                  {aiResult.potentialRecycledProducts.join(', ')}
+                </p>
+              )}
+              {aiResult.estimatedWeightRange && (
+                <p className="text-muted-foreground">
+                  <strong>Rough Visual Weight Range:</strong> {aiResult.estimatedWeightRange.minKg}–
+                  {aiResult.estimatedWeightRange.maxKg} kg ({aiResult.estimatedWeightRange.disclaimer})
+                </p>
+              )}
+              <p><strong>Quality &amp; Guidance:</strong> {aiResult.qualityAssessment?.condition} • {aiResult.recyclingRecommendations}</p>
+              {aiResult.dataPrivacyReminder && (
+                <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-800 dark:text-amber-200">
+                  <strong>Data Privacy Reminder:</strong> {aiResult.dataPrivacyReminder}
+                </div>
+              )}
+              {aiResult.specialHandlingRequired && (
+                <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/30 text-blue-800 dark:text-blue-200">
+                  <strong>Special Handling:</strong> Route to an authorized {aiResult.suggestedFacilityCategory?.replace(/_/g, ' ').toLowerCase() || 'e-waste facility'}. Do not mix with household plastics.
+                </div>
+              )}
               <p className="text-[11px] italic text-muted-foreground">{aiResult.advisoryNotice}</p>
             </div>
           )}
 
-          <div className="grid sm:grid-cols-3 gap-4 pt-2 border-t border-border">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2 border-t border-border">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Plastic Category</label>
+              <label className="text-xs font-medium">Waste Type</label>
               <select
-                value={form.plasticCode}
-                onChange={(e) => setForm({ ...form, plasticCode: e.target.value })}
+                value={form.wasteDomain}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    wasteDomain: e.target.value as 'PLASTIC' | 'ELECTRONIC' | 'BATTERY' | 'MIXED',
+                  })
+                }
                 className="flex h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
               >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
+                <option value="PLASTIC">Plastic Waste</option>
+                <option value="ELECTRONIC">Electronic Waste (E-Waste)</option>
+                <option value="BATTERY">Battery Waste</option>
+                <option value="MIXED">Mixed Waste</option>
               </select>
             </div>
+            {form.wasteDomain === 'PLASTIC' || form.wasteDomain === 'MIXED' ? (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Plastic Category</label>
+                <select
+                  value={form.plasticCode}
+                  onChange={(e) => setForm({ ...form, plasticCode: e.target.value })}
+                  className="flex h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  {CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Electronic / Battery Category</label>
+                <select
+                  value={form.ewasteCategory || 'OTHER_EWASTE'}
+                  onChange={(e) => setForm({ ...form, ewasteCategory: e.target.value })}
+                  className="flex h-10 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                >
+                  {EWASTE_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             <div className="space-y-1.5">
               <label className="text-xs font-medium">Batch Title</label>
               <Input
@@ -586,23 +715,40 @@ export function RegisterWastePage() {
               />
             </div>
             <div className="space-y-1.5">
-              <label className="text-xs font-medium">Estimated Weight (kg)</label>
-              <Input
-                type="number"
-                step="0.01"
-                min="0.1"
-                required
-                placeholder="e.g. 10"
-                value={form.estimatedWeightKg}
-                onChange={(e) => setForm({ ...form, estimatedWeightKg: e.target.value })}
-              />
+              <label className="text-xs font-medium">Estimated Weight ({form.weightUnit})</label>
+              <div className="flex gap-1.5">
+                <Input
+                  type="number"
+                  step="any"
+                  min="0.001"
+                  required
+                  placeholder={form.weightUnit === 'kg' ? '10' : form.weightUnit === 'g' ? '250' : '5000'}
+                  value={form.weightValue}
+                  onChange={(e) => setForm({ ...form, weightValue: e.target.value })}
+                />
+                <select
+                  value={form.weightUnit}
+                  onChange={(e) => setForm({ ...form, weightUnit: e.target.value as 'mg' | 'g' | 'kg' })}
+                  className="h-10 rounded-xl border border-input bg-background px-2 text-xs font-semibold"
+                  aria-label="Weight unit"
+                >
+                  <option value="mg">mg</option>
+                  <option value="g">g</option>
+                  <option value="kg">kg</option>
+                </select>
+              </div>
+              {normalizedKg > 0 && (
+                <p className="text-[11px] text-muted-foreground">
+                  Normalized: {normalizedKg.toFixed(6).replace(/\.?0+$/, '')} kg
+                </p>
+              )}
             </div>
           </div>
 
           <div className="flex justify-end">
             <Button
               type="button"
-              disabled={!form.estimatedWeightKg || Number(form.estimatedWeightKg) <= 0}
+              disabled={!form.weightValue || normalizedKg <= 0}
               onClick={() => setStep(2)}
             >
               Next: Pickup &amp; Reward <ArrowRight className="w-4 h-4" />
@@ -617,12 +763,26 @@ export function RegisterWastePage() {
           <Card className="p-6 space-y-5">
             <div className="p-4 rounded-xl border border-[#22C55E]/40 bg-[#22C55E]/10 flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>
-                <strong>{form.plasticCode}</strong> • {form.estimatedWeightKg} kg
+                <strong>{form.plasticCode}</strong> • {form.weightValue} {form.weightUnit} ({normalizedKg.toFixed(3)} kg)
               </span>
-              <span className="font-bold text-[#172D23] dark:text-[#A3E635]">
-                Estimated Collection Reward: ~{estPoints} pts ({ratePerKg} pts/kg)
+              <span className="font-bold text-[#142D23] dark:text-[#A3E635]">
+                Estimated Reward: ~{estPoints} pts ({ratePerKg} pts/kg)
               </span>
             </div>
+
+            {recommendedFacilities?.length > 0 && (
+              <div className="p-3 rounded-xl border border-border bg-muted/30 text-xs space-y-1">
+                <p className="font-semibold">Recommended Nearest Recycling Facility:</p>
+                <p>
+                  {recommendedFacilities[0].name} ({recommendedFacilities[0].city})
+                  {recommendedFacilities[0].distanceKm !== null
+                    ? ` • ${recommendedFacilities[0].distanceKm} km away`
+                    : ''}
+                  {' • '}
+                  {recommendedFacilities[0].isActivePartner ? 'Verified Partner' : 'Discovered Listing'}
+                </p>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               {(['PICKUP', 'SELF_DELIVERY'] as const).map((mode) => (

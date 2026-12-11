@@ -142,6 +142,7 @@ router.post(
       gpsLng: z.coerce.number().optional(),
       evidenceUrls: z.array(z.string()).optional(),
       notes: z.string().optional(),
+      collectionOtp: z.string().length(6).optional(),
       offlineSynced: z.boolean().optional(),
     }),
   }),

@@ -38,13 +38,16 @@ export function errorHandler(err: Error, _req: Request, res: Response, _next: Ne
   const prismaErr = err as { code?: string; name?: string; meta?: { target?: string[] } };
   if (
     prismaErr.name === 'PrismaClientInitializationError' ||
+    prismaErr.code === 'P1000' ||
     prismaErr.code === 'P1001' ||
-    prismaErr.code === 'P1002'
+    prismaErr.code === 'P1002' ||
+    prismaErr.code === 'P1012' ||
+    prismaErr.code === 'P2024'
   ) {
     return res.status(503).json({
       success: false,
       code: 'DATABASE_UNAVAILABLE',
-      message: 'Database service is currently unavailable. Please verify PostgreSQL is running.',
+      message: 'Database service is currently unavailable. Please verify PostgreSQL is running and DATABASE_URL is configured.',
     });
   }
   if (prismaErr.code === 'P2002') {

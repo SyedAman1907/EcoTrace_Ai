@@ -10,6 +10,7 @@ import {
   Gift,
   Leaf,
   MapPin,
+  Menu,
   Moon,
   QrCode,
   Recycle,
@@ -18,6 +19,7 @@ import {
   Sun,
   Truck,
   Users,
+  X,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { useTheme } from '../../context/ThemeContext';
@@ -54,6 +56,7 @@ export function LandingPage() {
   const { user } = useAuth();
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const { data: stats } = useQuery({
     queryKey: ['public-stats'],
@@ -76,6 +79,13 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#142D23] focus:text-[#F6F8F4] focus:text-sm focus:font-semibold"
+      >
+        Skip to main content
+      </a>
+
       {/* Navbar */}
       <header className="sticky top-0 z-40 border-b border-border bg-background/90 backdrop-blur">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
@@ -100,31 +110,80 @@ export function LandingPage() {
             <Button variant="ghost" size="sm" onClick={toggleTheme} aria-label="Toggle theme">
               {theme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
             </Button>
-            {user ? (
-              <Link to={portalLink}>
-                <Button size="sm">Open Portal</Button>
-              </Link>
-            ) : (
-              <>
-                <Link to="/login">
-                  <Button variant="outline" size="sm">Sign In</Button>
+            <div className="hidden sm:flex items-center gap-2">
+              {user ? (
+                <Link to={portalLink}>
+                  <Button size="sm">Open Portal</Button>
                 </Link>
-                <Link to="/register">
-                  <Button size="sm">Get Started</Button>
-                </Link>
-              </>
-            )}
+              ) : (
+                <>
+                  <Link to="/login">
+                    <Button variant="outline" size="sm">Sign In</Button>
+                  </Link>
+                  <Link to="/register">
+                    <Button size="sm">Get Started</Button>
+                  </Link>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen((o) => !o)}
+              className="md:hidden inline-flex items-center justify-center min-h-[36px] min-w-[36px] rounded-xl hover:bg-muted"
+              aria-label={mobileNavOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileNavOpen}
+            >
+              {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+
+        {mobileNavOpen && (
+          <div className="md:hidden border-t border-border bg-background px-4 py-4 space-y-3">
+            <nav className="flex flex-col space-y-2 text-sm font-medium">
+              <a href="#how-it-works" onClick={() => setMobileNavOpen(false)} className="py-2 text-muted-foreground hover:text-foreground">
+                How It Works
+              </a>
+              <Link to="/ecomap" onClick={() => setMobileNavOpen(false)} className="py-2 font-semibold text-[#22C55E]">
+                EcoMap
+              </Link>
+              <Link to="/track" onClick={() => setMobileNavOpen(false)} className="py-2 text-muted-foreground hover:text-foreground">
+                Track Waste
+              </Link>
+              <a href="#ecorewards" onClick={() => setMobileNavOpen(false)} className="py-2 text-muted-foreground hover:text-foreground">
+                EcoRewards
+              </a>
+              <Link to="/partnerships" onClick={() => setMobileNavOpen(false)} className="py-2 text-muted-foreground hover:text-foreground">
+                Partnerships
+              </Link>
+            </nav>
+            <div className="pt-2 border-t border-border flex flex-wrap gap-2 sm:hidden">
+              {user ? (
+                <Link to={portalLink} className="w-full" onClick={() => setMobileNavOpen(false)}>
+                  <Button size="sm" className="w-full">Open Portal</Button>
+                </Link>
+              ) : (
+                <>
+                  <Link to="/login" className="flex-1" onClick={() => setMobileNavOpen(false)}>
+                    <Button variant="outline" size="sm" className="w-full">Sign In</Button>
+                  </Link>
+                  <Link to="/register" className="flex-1" onClick={() => setMobileNavOpen(false)}>
+                    <Button size="sm" className="w-full">Get Started</Button>
+                  </Link>
+                </>
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
+      <main id="main-content">
       {/* Hero Section */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 py-14 md:py-20 grid lg:grid-cols-2 gap-10 items-center">
         <div className="space-y-6">
-          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-[#22C55E]/15 text-[#142D23] dark:bg-[#A3E635]/15 dark:text-[#A3E635]">
-            <Sparkles className="w-3.5 h-3.5" />
+          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[#22C55E] dark:text-[#A3E635]">
             Traceable Plastic Recovery &amp; Regeneration
-          </span>
+          </p>
           <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight leading-[1.12]">
             Turn Plastic Waste Into a{' '}
             <span className="text-[#22C55E] dark:text-[#A3E635]">Better Tomorrow.</span>
@@ -140,7 +199,7 @@ export function LandingPage() {
               </Button>
             </Link>
             <Link to="/ecomap">
-              <Button variant="secondary" size="lg">
+              <Button variant="outline" size="lg">
                 <MapPin className="w-4 h-4" /> Explore Recycling Centers
               </Button>
             </Link>
@@ -192,22 +251,23 @@ export function LandingPage() {
             From AI-assisted identification to mass-balance verified plastic regeneration.
           </p>
         </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8 pt-2">
           {[
-            { icon: Sparkles, title: '1. AI Identification', desc: 'Capture or upload a plastic photo for automatic resin sorting guidance.' },
-            { icon: QrCode, title: '2. QR Waste Passport', desc: 'Receive a scannable tracking passport and schedule pickup from your location.' },
-            { icon: Truck, title: '3. Verified Collection', desc: 'Collectors scan your QR, weigh the plastic, and credit EcoRewards immediately.' },
-            { icon: Factory, title: '4. Regeneration & Impact', desc: 'Recycling centers convert waste into flakes or granules with mass-balance audits.' },
+            { step: '01', icon: Sparkles, title: 'AI Identification', desc: 'Capture or upload a plastic photo for automatic resin sorting guidance.' },
+            { step: '02', icon: QrCode, title: 'QR Waste Passport', desc: 'Receive a scannable tracking passport and schedule pickup from your location.' },
+            { step: '03', icon: Truck, title: 'Verified Collection', desc: 'Collectors scan your QR, weigh the plastic, and credit EcoRewards immediately.' },
+            { step: '04', icon: Factory, title: 'Regeneration & Impact', desc: 'Recycling centers convert waste into flakes or granules with mass-balance audits.' },
           ].map((item) => {
             const Icon = item.icon;
             return (
-              <Card key={item.title} className="p-6 space-y-3">
-                <div className="p-2.5 rounded-xl bg-[#22C55E]/15 text-[#22C55E] w-fit">
-                  <Icon className="w-5 h-5" />
+              <div key={item.step} className="border-t-2 border-[#22C55E]/40 pt-5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold tracking-widest text-[#22C55E]">{item.step}</span>
+                  <Icon className="w-4 h-4 text-muted-foreground" />
                 </div>
-                <h3 className="font-bold text-sm">{item.title}</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">{item.desc}</p>
-              </Card>
+                <h3 className="font-bold text-base">{item.title}</h3>
+                <p className="text-sm text-muted-foreground leading-relaxed">{item.desc}</p>
+              </div>
             );
           })}
         </div>
@@ -290,17 +350,27 @@ export function LandingPage() {
       <section className="bg-card border-y border-border py-14">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
           <h2 className="text-2xl font-bold">Supported Plastic Categories &amp; Collection Rates</h2>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {PLASTIC_CODES.map((p) => (
-              <Card key={p.code} className="p-4 space-y-1.5">
-                <div className="flex justify-between items-center">
-                  <span className="font-bold text-sm text-[#22C55E]">{p.code}</span>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-muted">{p.rate}</span>
-                </div>
-                <p className="font-semibold text-xs">{p.name}</p>
-                <p className="text-xs text-muted-foreground">{p.ex}</p>
-              </Card>
-            ))}
+          <div className="overflow-x-auto rounded-2xl border border-border bg-background">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
+                  <th className="py-3.5 px-4 font-semibold">Resin Code</th>
+                  <th className="py-3.5 px-4 font-semibold">Polymer</th>
+                  <th className="py-3.5 px-4 font-semibold">Common Items</th>
+                  <th className="py-3.5 px-4 font-semibold text-right">Collection Rate</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {PLASTIC_CODES.map((p) => (
+                  <tr key={p.code} className="hover:bg-muted/40 transition-colors">
+                    <td className="py-3.5 px-4 font-bold text-[#22C55E] whitespace-nowrap">{p.code}</td>
+                    <td className="py-3.5 px-4 font-medium">{p.name}</td>
+                    <td className="py-3.5 px-4 text-muted-foreground">{p.ex}</td>
+                    <td className="py-3.5 px-4 text-right font-semibold whitespace-nowrap">{p.rate}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -313,6 +383,7 @@ export function LandingPage() {
             <Card key={f.q} className="p-4">
               <button
                 onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                aria-expanded={openFaq === idx}
                 className="w-full flex items-center justify-between text-left font-semibold text-sm"
               >
                 <span>{f.q}</span>
@@ -325,6 +396,7 @@ export function LandingPage() {
           ))}
         </div>
       </section>
+      </main>
 
       {/* Footer */}
       <footer className="bg-[#142D23] text-[#F6F8F4] py-10">

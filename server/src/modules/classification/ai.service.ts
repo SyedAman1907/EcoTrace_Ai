@@ -3,6 +3,28 @@ import { env } from '../../config/env';
 import { prisma } from '../../config/prisma';
 import { sha256 } from '../../utils/crypto';
 
+export type WasteDomain =
+  | 'PLASTIC'
+  | 'ELECTRONIC'
+  | 'BATTERY'
+  | 'MIXED'
+  | 'NON_SUPPORTED'
+  | 'UNKNOWN';
+
+export type EWasteCategory =
+  | 'MOBILE_PHONE'
+  | 'LAPTOP'
+  | 'DESKTOP_COMPUTER'
+  | 'KEYBOARD'
+  | 'CHARGER'
+  | 'CABLE'
+  | 'CIRCUIT_BOARD'
+  | 'MONITOR'
+  | 'TELEVISION'
+  | 'SMALL_APPLIANCE'
+  | 'BATTERY'
+  | 'OTHER_EWASTE';
+
 export type AICategory =
   | 'PET'
   | 'HDPE'
@@ -28,16 +50,38 @@ export type AIErrorCategory =
 export interface AIClassificationResult {
   provider: 'GEMINI_VISION' | 'MANUAL_FALLBACK';
   modelName: string;
+  wasteDomain: WasteDomain;
+  ewasteCategory: EWasteCategory | null;
   predictedCategory: AICategory;
+  detectedObjectName: string;
   suggestedTitle: string;
   resinCode: number | null;
+  resinCodeVisible: boolean;
+  objectCount: number;
+  certaintyLabel: 'HIGH' | 'MEDIUM' | 'LOW' | 'PROVISIONAL';
+  recyclability: 'HIGH' | 'MEDIUM' | 'LOW';
   confidenceScore: number | null;
   alternativeCategories: string[];
   detectedObjects: string[];
+  multiObjectBreakdown: Array<{ objectName: string; count: number; suggestedCategory: string }>;
+  potentialRecycledProducts: string[];
+  estimatedWeightRange: { minKg: number; maxKg: number; disclaimer: string } | null;
+  qualityAssessment: {
+    condition: string;
+    visibleDirt: boolean;
+    foodContamination: boolean;
+    mixedMaterials: boolean;
+    damagedPlastic: boolean;
+    labelsAndCaps: boolean;
+    physicalInspectionRequired: boolean;
+  };
   contaminationIndicators: string[];
   mixedMaterialIndicators: string[];
   imageQualityAssessment: 'GOOD' | 'ACCEPTABLE' | 'POOR';
   recyclingRecommendations: string;
+  dataPrivacyReminder: string | null;
+  specialHandlingRequired: boolean;
+  suggestedFacilityCategory: string;
   manualVerificationReq: boolean;
   isNonPlastic: boolean;
   isMixedPlastic: boolean;
@@ -61,27 +105,65 @@ const VALID_CATEGORIES: readonly AICategory[] = [
   'MIXED_PLASTIC',
 ];
 
-const SYSTEM_PROMPT = `You are an AI visual waste triage assistant for EcoTrace AI.
+const VALID_EWASTE_CATEGORIES: readonly EWasteCategory[] = [
+  'MOBILE_PHONE',
+  'LAPTOP',
+  'DESKTOP_COMPUTER',
+  'KEYBOARD',
+  'CHARGER',
+  'CABLE',
+  'CIRCUIT_BOARD',
+  'MONITOR',
+  'TELEVISION',
+  'SMALL_APPLIANCE',
+  'BATTERY',
+  'OTHER_EWASTE',
+];
+
+const SYSTEM_PROMPT = `You are an AI visual waste triage assistant for EcoTrace AI (covering both Plastic Waste and Electronic/Battery Waste).
 Analyze the provided image of waste items.
 IMPORTANT RULES:
-- Photographs alone cannot reliably determine exact polymer chemistry. Treat your output as advisory only.
-- Prioritize any visible resin identification codes (1-7) or recognizable packaging cues.
-- If the resin code is not visible, clearly note that the classification is provisional in recyclingRecommendations.
-- Do NOT fabricate confidence scores; only provide a numeric confidence (0.0 to 1.0) if you have a clear visual basis, otherwise set confidenceScore to null.
-- Detect non-plastic items, mixed plastics, food/liquid contamination, and poor image quality.
+- Photographs alone cannot reliably determine exact polymer chemistry or detect hazardous chemicals. Treat your output as advisory only.
+- First determine wasteDomain: "PLASTIC", "ELECTRONIC", "BATTERY", "MIXED", "NON_SUPPORTED", or "UNKNOWN".
+- If plastic: identify suggested resin category (PET, HDPE, PVC, LDPE, PP, PS, OTHER, MIXED_PLASTIC), prioritizing visible resin codes (1-7). If resin code is not visible, note it is provisional in recyclingRecommendations.
+- If electronic or battery: set ewasteCategory to one of MOBILE_PHONE, LAPTOP, DESKTOP_COMPUTER, KEYBOARD, CHARGER, CABLE, CIRCUIT_BOARD, MONITOR, TELEVISION, SMALL_APPLIANCE, BATTERY, OTHER_EWASTE, and set predictedCategory to "OTHER".
+- For storage-capable electronics (phones, laptops, desktops), include a dataPrivacyReminder to wipe personal data before handover.
+- Do NOT fabricate confidence scores; set confidenceScore to null unless visually clear.
+- Do NOT claim to detect hazardous chemicals from ordinary photos.
 
 Return ONLY valid JSON with this exact schema:
 {
+  "wasteDomain": "PLASTIC" | "ELECTRONIC" | "BATTERY" | "MIXED" | "NON_SUPPORTED" | "UNKNOWN",
+  "ewasteCategory": "MOBILE_PHONE" | "LAPTOP" | "DESKTOP_COMPUTER" | "KEYBOARD" | "CHARGER" | "CABLE" | "CIRCUIT_BOARD" | "MONITOR" | "TELEVISION" | "SMALL_APPLIANCE" | "BATTERY" | "OTHER_EWASTE" | null,
   "predictedCategory": "PET" | "HDPE" | "PVC" | "LDPE" | "PP" | "PS" | "OTHER" | "UNKNOWN" | "NON_PLASTIC" | "MIXED_PLASTIC",
+  "detectedObjectName": string,
   "suggestedTitle": string,
   "resinCode": number | null,
+  "resinCodeVisible": boolean,
+  "objectCount": number,
+  "certaintyLabel": "HIGH" | "MEDIUM" | "LOW" | "PROVISIONAL",
+  "recyclability": "HIGH" | "MEDIUM" | "LOW",
   "confidenceScore": number | null,
   "alternativeCategories": string[],
   "detectedObjects": string[],
+  "multiObjectBreakdown": [{ "objectName": string, "count": number, "suggestedCategory": string }],
+  "potentialRecycledProducts": string[],
+  "estimatedWeightRangeKg": { "minKg": number, "maxKg": number } | null,
+  "qualityAssessment": {
+    "condition": string,
+    "visibleDirt": boolean,
+    "foodContamination": boolean,
+    "mixedMaterials": boolean,
+    "damagedPlastic": boolean,
+    "labelsAndCaps": boolean
+  },
   "contaminationIndicators": string[],
   "mixedMaterialIndicators": string[],
   "imageQualityAssessment": "GOOD" | "ACCEPTABLE" | "POOR",
   "recyclingRecommendations": string,
+  "dataPrivacyReminder": string | null,
+  "specialHandlingRequired": boolean,
+  "suggestedFacilityCategory": string,
   "manualVerificationReq": boolean,
   "isNonPlastic": boolean,
   "isMixedPlastic": boolean
@@ -147,17 +229,39 @@ class AIClassificationService {
     return {
       provider: 'MANUAL_FALLBACK',
       modelName: env.GEMINI_MODEL,
+      wasteDomain: 'UNKNOWN',
+      ewasteCategory: null,
       predictedCategory: 'UNKNOWN',
-      suggestedTitle: 'Plastic Waste Batch',
+      detectedObjectName: 'Unclassified item',
+      suggestedTitle: 'Waste Batch',
       resinCode: null,
+      resinCodeVisible: false,
+      objectCount: 1,
+      certaintyLabel: 'PROVISIONAL',
+      recyclability: 'MEDIUM',
       confidenceScore: null,
       alternativeCategories: ['PET', 'HDPE', 'PP'],
       detectedObjects: [],
+      multiObjectBreakdown: [],
+      potentialRecycledProducts: ['Recycled plastic flakes or pellets (after sorting)'],
+      estimatedWeightRange: null,
+      qualityAssessment: {
+        condition: 'Requires physical inspection',
+        visibleDirt: false,
+        foodContamination: false,
+        mixedMaterials: false,
+        damagedPlastic: false,
+        labelsAndCaps: false,
+        physicalInspectionRequired: true,
+      },
       contaminationIndicators: [],
       mixedMaterialIndicators: [],
       imageQualityAssessment: 'ACCEPTABLE',
       recyclingRecommendations:
-        'Automated classification could not complete. Please inspect the resin identification code (1-7) and select the plastic category manually.',
+        'Automated classification could not complete. Please inspect the resin identification code (1-7) or select the electronic waste category manually.',
+      dataPrivacyReminder: null,
+      specialHandlingRequired: false,
+      suggestedFacilityCategory: 'PLASTIC_RECYCLING_FACTORY',
       manualVerificationReq: true,
       isNonPlastic: false,
       isMixedPlastic: false,
@@ -257,20 +361,107 @@ class AIClassificationService {
         this.usageStats.lastError = null;
         this.usageStats.lastErrorCategory = 'NONE';
 
+        const wasteDomain: WasteDomain = [
+          'PLASTIC',
+          'ELECTRONIC',
+          'BATTERY',
+          'MIXED',
+          'NON_SUPPORTED',
+          'UNKNOWN',
+        ].includes(parsed.wasteDomain)
+          ? parsed.wasteDomain
+          : category === 'NON_PLASTIC'
+            ? 'NON_SUPPORTED'
+            : category === 'UNKNOWN'
+              ? 'UNKNOWN'
+              : 'PLASTIC';
+
+        const ewasteCategory: EWasteCategory | null =
+          typeof parsed.ewasteCategory === 'string' &&
+          VALID_EWASTE_CATEGORIES.includes(parsed.ewasteCategory as EWasteCategory)
+            ? (parsed.ewasteCategory as EWasteCategory)
+            : wasteDomain === 'BATTERY'
+              ? 'BATTERY'
+              : null;
+
+        const isStorageDevice = ['MOBILE_PHONE', 'LAPTOP', 'DESKTOP_COMPUTER'].includes(
+          ewasteCategory || ''
+        );
+        const specialHandlingRequired =
+          Boolean(parsed.specialHandlingRequired) ||
+          wasteDomain === 'BATTERY' ||
+          wasteDomain === 'ELECTRONIC' ||
+          ['BATTERY', 'MONITOR', 'TELEVISION', 'CIRCUIT_BOARD'].includes(ewasteCategory || '');
+
+        const suggestedFacilityCategory =
+          typeof parsed.suggestedFacilityCategory === 'string' && parsed.suggestedFacilityCategory
+            ? parsed.suggestedFacilityCategory
+            : wasteDomain === 'BATTERY'
+              ? 'BATTERY_COLLECTION_CENTER'
+              : wasteDomain === 'ELECTRONIC'
+                ? 'EWASTE_RECYCLING_CENTER'
+                : 'PLASTIC_RECYCLING_FACTORY';
+
         const result: AIClassificationResult = {
           provider: 'GEMINI_VISION',
           modelName: activeModelName,
+          wasteDomain,
+          ewasteCategory,
           predictedCategory: category,
+          detectedObjectName:
+            typeof parsed.detectedObjectName === 'string' && parsed.detectedObjectName.trim()
+              ? parsed.detectedObjectName.trim()
+              : detectedObjects[0] || 'Plastic item',
           suggestedTitle,
           resinCode:
             typeof parsed.resinCode === 'number' && parsed.resinCode >= 1 && parsed.resinCode <= 7
               ? parsed.resinCode
               : null,
+          resinCodeVisible: Boolean(parsed.resinCodeVisible),
+          objectCount:
+            typeof parsed.objectCount === 'number' && parsed.objectCount >= 1
+              ? Math.round(parsed.objectCount)
+              : Math.max(1, detectedObjects.length),
+          certaintyLabel: ['HIGH', 'MEDIUM', 'LOW', 'PROVISIONAL'].includes(parsed.certaintyLabel)
+            ? parsed.certaintyLabel
+            : parsed.resinCodeVisible
+              ? 'MEDIUM'
+              : 'PROVISIONAL',
+          recyclability: ['HIGH', 'MEDIUM', 'LOW'].includes(parsed.recyclability)
+            ? parsed.recyclability
+            : ['PET', 'HDPE', 'PP'].includes(category)
+              ? 'HIGH'
+              : 'MEDIUM',
           confidenceScore: confidence,
           alternativeCategories: Array.isArray(parsed.alternativeCategories)
             ? parsed.alternativeCategories.slice(0, 4)
             : [],
           detectedObjects,
+          multiObjectBreakdown: Array.isArray(parsed.multiObjectBreakdown)
+            ? parsed.multiObjectBreakdown.slice(0, 8)
+            : [],
+          potentialRecycledProducts: Array.isArray(parsed.potentialRecycledProducts)
+            ? parsed.potentialRecycledProducts.slice(0, 5)
+            : ['Recycled plastic flakes', 'Molded utility containers'],
+          estimatedWeightRange:
+            parsed.estimatedWeightRangeKg &&
+            typeof parsed.estimatedWeightRangeKg.minKg === 'number' &&
+            typeof parsed.estimatedWeightRangeKg.maxKg === 'number'
+              ? {
+                  minKg: Number(parsed.estimatedWeightRangeKg.minKg.toFixed(3)),
+                  maxKg: Number(parsed.estimatedWeightRangeKg.maxKg.toFixed(3)),
+                  disclaimer: 'Unverified visual estimate only; collector scale weight is final.',
+                }
+              : null,
+          qualityAssessment: {
+            condition: parsed.qualityAssessment?.condition || 'Standard dry plastic',
+            visibleDirt: Boolean(parsed.qualityAssessment?.visibleDirt),
+            foodContamination: Boolean(parsed.qualityAssessment?.foodContamination),
+            mixedMaterials: Boolean(parsed.qualityAssessment?.mixedMaterials),
+            damagedPlastic: Boolean(parsed.qualityAssessment?.damagedPlastic),
+            labelsAndCaps: Boolean(parsed.qualityAssessment?.labelsAndCaps),
+            physicalInspectionRequired: true,
+          },
           contaminationIndicators: Array.isArray(parsed.contaminationIndicators)
             ? parsed.contaminationIndicators.slice(0, 6)
             : [],
@@ -281,7 +472,17 @@ class AIClassificationService {
           recyclingRecommendations:
             typeof parsed.recyclingRecommendations === 'string'
               ? parsed.recyclingRecommendations
-              : 'Rinse and dry plastic items before collection.',
+              : wasteDomain === 'ELECTRONIC' || wasteDomain === 'BATTERY'
+                ? 'Keep electronics dry and do not dismantle batteries at home. Hand over to an authorized e-waste recycler.'
+                : 'Rinse and dry plastic items before collection.',
+          dataPrivacyReminder:
+            typeof parsed.dataPrivacyReminder === 'string' && parsed.dataPrivacyReminder
+              ? parsed.dataPrivacyReminder
+              : isStorageDevice
+                ? 'Back up and factory-reset your device to wipe personal data before handover.'
+                : null,
+          specialHandlingRequired,
+          suggestedFacilityCategory,
           manualVerificationReq:
             Boolean(parsed.manualVerificationReq) ||
             lowConfidence ||

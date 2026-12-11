@@ -137,6 +137,20 @@ app.get('/ready', readyHandler);
 app.get('/health/ready', readyHandler);
 app.get('/api/ready', readyHandler);
 
+// Server-side feature flags for upcoming hardware & commercial integrations
+app.get('/api/v1/system/features', (_req, res) => {
+  res.json({
+    success: true,
+    data: {
+      ecorewardsMarketplace: process.env.FEATURE_ECOREWARDS_MARKETPLACE === 'true',
+      bluetoothScales: process.env.FEATURE_BLUETOOTH_SCALES === 'true',
+      iotBins: process.env.FEATURE_IOT_BINS === 'true',
+      reverseVendingMachines: process.env.FEATURE_RVM === 'true',
+      commercialSubscriptions: process.env.FEATURE_SUBSCRIPTIONS === 'true',
+    },
+  });
+});
+
 // Swagger OpenAPI docs
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 

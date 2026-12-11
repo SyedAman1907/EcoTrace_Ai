@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bot, Send, X } from 'lucide-react';
+import { Bot, Mic, Send, X } from 'lucide-react';
 import { api } from '../../services/api';
 import { Button, Card, Input } from '../ui/Primitives';
 
@@ -13,6 +13,24 @@ export function ChatbotWidget() {
   const [lang, setLang] = useState<'en' | 'te' | 'hi'>('en');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [listening, setListening] = useState(false);
+
+  const startVoiceInput = () => {
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) return;
+    const rec = new SpeechRec();
+    rec.lang = lang === 'te' ? 'te-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.interimResults = false;
+    setListening(true);
+    rec.onresult = (e: any) => {
+      const transcript = e.results?.[0]?.[0]?.transcript;
+      if (transcript) setInput(transcript);
+      setListening(false);
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    rec.start();
+  };
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -99,12 +117,22 @@ export function ChatbotWidget() {
             {loading && <div className="text-xs text-muted-foreground">Thinking...</div>}
           </div>
 
-          <form onSubmit={sendMessage} className="p-2.5 border-t border-border flex gap-2">
+          <form onSubmit={sendMessage} className="p-2.5 border-t border-border flex gap-1.5">
             <Input
               placeholder="Ask about PET, rewards, tracking..."
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
+            <Button
+              type="button"
+              size="sm"
+              variant={listening ? 'destructive' : 'outline'}
+              onClick={startVoiceInput}
+              title="Voice Input"
+              aria-label="Voice input"
+            >
+              <Mic className="w-4 h-4" />
+            </Button>
             <Button type="submit" size="sm" disabled={loading}>
               <Send className="w-4 h-4" />
             </Button>

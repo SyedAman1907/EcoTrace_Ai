@@ -2,6 +2,7 @@ import { DeliveryMode, Prisma, Role, WasteBatchStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma';
 import { env } from '../../config/env';
 import { generateBatchNumber } from '../../utils/crypto';
+import { normalizeWeightToKg, WeightUnit } from '../../utils/weight';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
 import { storageService, StoredImageResult } from '../../services/storage.service';
 import { aiService, AIClassificationResult } from '../classification/ai.service';
@@ -12,9 +13,13 @@ import { emitBatchUpdate, emitUserNotification } from '../../sockets/socket';
 export interface RegisterWasteInput {
   contributorId: string;
   plasticCode?: string;
+  wasteDomain?: 'PLASTIC' | 'ELECTRONIC' | 'BATTERY' | 'MIXED';
+  ewasteCategory?: string;
   title?: string;
   description?: string;
   itemCount?: number;
+  enteredWeightValue?: number;
+  enteredWeightUnit?: WeightUnit;
   estimatedWeightKg: number;
   deliveryMode: DeliveryMode;
   pickupAddress?: string;
@@ -112,10 +117,21 @@ export const wasteService = {
           plasticTypeId: plasticType?.id,
           recyclingCenterId: input.recyclingCenterId,
           deliveryMode: input.deliveryMode,
+          wasteDomain:
+            input.wasteDomain ||
+            (aiResult?.wasteDomain === 'ELECTRONIC' || aiResult?.wasteDomain === 'BATTERY'
+              ? aiResult.wasteDomain
+              : 'PLASTIC'),
+          ewasteCategory: input.ewasteCategory || aiResult?.ewasteCategory || undefined,
           status: initialStatus,
           title: input.title || `${resolvedCategory} Plastic Batch`,
           description: input.description,
           itemCount: input.itemCount,
+          enteredWeightValue:
+            input.enteredWeightValue !== undefined
+              ? new Prisma.Decimal(input.enteredWeightValue)
+              : new Prisma.Decimal(input.estimatedWeightKg),
+          enteredWeightUnit: input.enteredWeightUnit || 'kg',
           estimatedWeightKg: new Prisma.Decimal(input.estimatedWeightKg),
           isCleanSegregated: Boolean(input.isCleanSegregated),
           segregationQuality: input.isCleanSegregated ? 'CLEAN' : 'MODERATE',
@@ -208,6 +224,7 @@ export const wasteService = {
       }
 
       if (input.deliveryMode === 'PICKUP') {
+        const collectionOtp = String(Math.floor(100000 + Math.random() * 900000));
         await tx.pickupRequest.create({
           data: {
             wasteBatchId: created.id,
@@ -219,6 +236,7 @@ export const wasteService = {
             postalCode: input.pickupPostalCode,
             latitude: input.pickupLat !== undefined ? new Prisma.Decimal(input.pickupLat) : undefined,
             longitude: input.pickupLng !== undefined ? new Prisma.Decimal(input.pickupLng) : undefined,
+            collectionOtp,
             preferredDate: input.preferredPickupAt
               ? new Date(input.preferredPickupAt)
               : new Date(Date.now() + 24 * 60 * 60 * 1000),
@@ -353,7 +371,29 @@ export const wasteService = {
       throw new ForbiddenError('You can only view your own waste batches');
     }
 
-    return batch;
+    const [regenerationProcesses, regenInputs] = await Promise.all([
+      prisma.recyclingProcess.findMany({
+        where: { wasteBatchId: batch.id },
+        orderBy: { recordedAt: 'asc' },
+      }),
+      prisma.recycledMaterialBatchInput.findMany({
+        where: { wasteBatchId: batch.id },
+        include: {
+          recycledMaterialBatch: {
+            include: { dispatches: true },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      ...batch,
+      regenerationProcesses,
+      recycledMaterialOutputs: regenInputs.map((r) => ({
+        contributedWeightKg: r.contributedWeightKg,
+        ...r.recycledMaterialBatch,
+      })),
+    };
   },
 
   async transitionStatus(params: {

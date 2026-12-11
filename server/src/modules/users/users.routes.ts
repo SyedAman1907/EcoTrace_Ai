@@ -8,6 +8,7 @@ import { validate } from '../../middleware/validate';
 import { parsePagination, sendSuccess } from '../../utils/response';
 import { BadRequestError, NotFoundError } from '../../utils/errors';
 import { recordAuditLog } from '../../services/audit.service';
+import { geocodeAddressNominatim } from '../facilities/discovery.service';
 
 const router = Router();
 
@@ -15,12 +16,15 @@ const updateProfileSchema = z.object({
   fullName: z.string().min(2).max(120).optional(),
   phone: z.string().min(7).max(20).optional(),
   address: z.string().max(300).optional(),
+  landmark: z.string().max(200).optional(),
   city: z.string().max(100).optional(),
   district: z.string().max(100).optional(),
   state: z.string().max(100).optional(),
   postalCode: z.string().max(20).optional(),
+  country: z.string().max(80).optional(),
   latitude: z.coerce.number().optional(),
   longitude: z.coerce.number().optional(),
+  geocodeAccuracy: z.string().max(60).optional(),
   preferredLang: z.enum(['en', 'te', 'hi']).optional(),
   cameraConsent: z.boolean().optional(),
   locationConsent: z.boolean().optional(),
@@ -40,6 +44,41 @@ router.patch(
   async (req: Request, res: Response) => {
     const userId = req.user!.userId;
     const { fullName, phone, department, ...profileFields } = req.body;
+
+    // Auto-geocode when address fields change and explicit coordinates weren't supplied
+    const hasAddressInput = Boolean(
+      profileFields.address ||
+        profileFields.city ||
+        profileFields.district ||
+        profileFields.state ||
+        profileFields.postalCode
+    );
+    if (
+      hasAddressInput &&
+      (profileFields.latitude === undefined || profileFields.longitude === undefined)
+    ) {
+      const queryStr = [
+        profileFields.address,
+        profileFields.landmark,
+        profileFields.city,
+        profileFields.district,
+        profileFields.state,
+        profileFields.postalCode,
+        profileFields.country || 'India',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      const geo = await geocodeAddressNominatim(queryStr).catch(() => null);
+      if (geo) {
+        profileFields.latitude = geo.latitude;
+        profileFields.longitude = geo.longitude;
+        profileFields.geocodeAccuracy = profileFields.geocodeAccuracy || 'NOMINATIM_GEOCODE';
+      }
+    }
+
+    if (hasAddressInput || profileFields.latitude !== undefined || profileFields.longitude !== undefined) {
+      profileFields.lastLocationUpdate = new Date();
+    }
 
     const updated = await prisma.$transaction(async (tx) => {
       if (fullName || phone || department !== undefined) {

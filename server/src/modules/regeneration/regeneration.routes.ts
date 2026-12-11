@@ -6,6 +6,9 @@ import { authenticate, requireApprovedOperational, requireRole } from '../../mid
 import { validate } from '../../middleware/validate';
 import { sendSuccess } from '../../utils/response';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../../utils/errors';
+import QRCode from 'qrcode';
+import { generateSecureToken } from '../../utils/crypto';
+import { env } from '../../config/env';
 
 const router = Router();
 
@@ -76,6 +79,11 @@ router.post(
         'PP_PELLETS',
         'LDPE_GRANULES',
         'OTHER_RESIN',
+        'RECOVERED_PLASTIC',
+        'RECOVERED_COPPER',
+        'RECOVERED_ALUMINIUM',
+        'RECOVERED_STEEL',
+        'RECOVERED_OTHER_EWASTE',
       ]),
       outputWeightKg: z.coerce.number().positive(),
       rejectedWeightKg: z.coerce.number().min(0).default(0),
@@ -119,6 +127,14 @@ router.post(
       6,
       '0'
     )}`;
+    const qrToken = `ECOREGEN-${generateSecureToken(16)}`;
+    const verifyUrl = `${env.CLIENT_URL.replace(/\/+$/, '')}/track/${encodeURIComponent(outputBatchNumber)}?t=${encodeURIComponent(qrToken)}`;
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, {
+      errorCorrectionLevel: 'M',
+      margin: 4,
+      width: 280,
+      color: { dark: '#142D23', light: '#FFFFFF' },
+    });
 
     const created = await prisma.recycledMaterialBatch.create({
       data: {
@@ -131,6 +147,8 @@ router.post(
         rejectedWeightKg: new Prisma.Decimal(req.body.rejectedWeightKg),
         processingLossKg: new Prisma.Decimal(req.body.processingLossKg),
         qualityGrade: req.body.qualityGrade,
+        qrToken,
+        qrDataUrl,
         evidenceUrls: req.body.evidenceUrls || [],
         massBalanceVerified: true,
         inputs: {

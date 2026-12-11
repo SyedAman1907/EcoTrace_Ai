@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Factory, Recycle, Truck } from 'lucide-react';
+import { Building2, Database, Factory, Recycle, Truck } from 'lucide-react';
 import { api } from '../../services/api';
 import { Button, Card, Input } from '../../components/ui/Primitives';
 
 export function AdminFleetAndDirectoryPage() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<'facilities' | 'fleet' | 'partners' | 'regen'>('facilities');
+  const [tab, setTab] = useState<'facilities' | 'fleet' | 'partners' | 'regen' | 'sources'>('facilities');
   const [msg, setMsg] = useState('');
+  const [csvText, setCsvText] = useState('');
+  const [csvSourceName, setCsvSourceName] = useState('CPCB_CSV_DIRECTORY');
   const [vehicleForm, setVehicleForm] = useState({
     registrationNumber: '',
     vehicleType: 'MUNICIPAL_VAN',
@@ -35,6 +37,12 @@ export function AdminFleetAndDirectoryPage() {
   const { data: regenBatches } = useQuery({
     queryKey: ['admin-regen'],
     queryFn: async () => (await api.get('/regeneration/output-batches')).data.data,
+  });
+
+  const { data: sourcesData, refetch: refetchSources } = useQuery({
+    queryKey: ['admin-facility-sources'],
+    queryFn: async () => (await api.get('/facilities/sources')).data.data,
+    enabled: tab === 'sources',
   });
 
   const importInitialFacilities = async () => {
@@ -91,6 +99,9 @@ export function AdminFleetAndDirectoryPage() {
         </Button>
         <Button size="sm" variant={tab === 'regen' ? 'primary' : 'outline'} onClick={() => setTab('regen')}>
           <Recycle className="w-4 h-4" /> Recycled Material Inventory
+        </Button>
+        <Button size="sm" variant={tab === 'sources' ? 'primary' : 'outline'} onClick={() => setTab('sources')}>
+          <Database className="w-4 h-4" /> Data Sources
         </Button>
       </div>
 
@@ -253,6 +264,83 @@ export function AdminFleetAndDirectoryPage() {
               </p>
             </Card>
           ))}
+        </div>
+      )}
+
+      {tab === 'sources' && (
+        <div className="space-y-4">
+          <div className="grid md:grid-cols-3 gap-4">
+            {(sourcesData?.sources || []).map((s: any) => (
+              <Card key={s.sourceName} className="p-4 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between font-bold text-sm">
+                  <span>{s.sourceName}</span>
+                  <span className={s.apiAvailable ? 'text-[#22C55E]' : 'text-amber-600'}>
+                    {s.apiAvailable ? 'API Ready' : 'Manual CSV'}
+                  </span>
+                </div>
+                <p className="text-muted-foreground break-all">{s.sourceUrl}</p>
+                <p>Imported: {s.importedCount} • Status: {s.verificationStatus}</p>
+                <p className="text-muted-foreground">
+                  Last Sync: {s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString() : 'Never'}
+                </p>
+              </Card>
+            ))}
+          </div>
+
+          <Card className="p-5 space-y-3">
+            <h3 className="font-bold text-sm">CPCB / SPCB Directory CSV Import</h3>
+            <p className="text-xs text-muted-foreground">
+              Paste CSV lines in format: <code>name,category,address,city,district,state,postalCode,permitNumber</code>
+            </p>
+            <Input
+              value={csvSourceName}
+              onChange={(e) => setCsvSourceName(e.target.value)}
+              placeholder="Source name (e.g. CPCB_EWASTE_2026)"
+            />
+            <textarea
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              rows={5}
+              className="w-full rounded-xl border border-input bg-background p-3 text-xs font-mono"
+              placeholder="Example Recycler,EWASTE_RECYCLING_CENTER,Industrial Estate,Nandyal,Nandyal,Andhra Pradesh,518502,APPCB-123"
+            />
+            <Button
+              size="sm"
+              onClick={async () => {
+                const lines = csvText
+                  .split('\n')
+                  .map((l) => l.trim())
+                  .filter(Boolean);
+                const rows = lines.map((line) => {
+                  const [name, category, address, city, district, state, postalCode, permitNumber] =
+                    line.split(',').map((c) => c?.trim() || undefined);
+                  return {
+                    name: name || 'Unnamed Facility',
+                    category: (category as any) || 'PLASTIC_RECYCLING_FACTORY',
+                    address: address || city || 'India',
+                    city,
+                    district,
+                    state,
+                    postalCode,
+                    permitNumber,
+                  };
+                });
+                const res = await api.post('/facilities/import-csv', {
+                  sourceName: csvSourceName,
+                  rows,
+                });
+                setMsg(
+                  `CSV Import: ${res.data.data.importedCount} imported, ${res.data.data.duplicateCount} duplicates, ${res.data.data.failedCount} failed.`
+                );
+                setCsvText('');
+                refetchSources();
+                qc.invalidateQueries({ queryKey: ['admin-facilities'] });
+              }}
+              disabled={!csvText.trim()}
+            >
+              Import Directory Rows
+            </Button>
+          </Card>
         </div>
       )}
     </div>

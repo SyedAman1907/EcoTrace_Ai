@@ -54,17 +54,27 @@ export function EcoMapPage() {
   const [discoverOsm, setDiscoverOsm] = useState(false);
   const [viewMode, setViewMode] = useState<'map' | 'list'>('map');
   const [fullScreen, setFullScreen] = useState(false);
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() =>
+    user?.profile?.latitude && user?.profile?.longitude
+      ? { lat: Number(user.profile.latitude), lng: Number(user.profile.longitude) }
+      : null
+  );
   const [liveVehicles, setLiveVehicles] = useState<any[]>([]);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
 
   useEffect(() => {
-    if (!cityQuery && user?.profile?.city) {
+    if (user?.profile?.city) {
       setCityQuery(user.profile.city);
     }
-  }, [user?.profile?.city]);
+    if (user?.profile?.latitude && user?.profile?.longitude) {
+      setUserCoords({
+        lat: Number(user.profile.latitude),
+        lng: Number(user.profile.longitude),
+      });
+    }
+  }, [user?.profile?.city, user?.profile?.latitude, user?.profile?.longitude]);
 
   const { data, isFetching, refetch } = useQuery({
     queryKey: ['ecomap-facilities', cityQuery, radiusKm, category, plastic, verifiedOnly, discoverOsm, userCoords],
